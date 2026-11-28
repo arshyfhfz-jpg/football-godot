@@ -1219,7 +1219,7 @@ func ball_update(dt: float):
     if cd <= 0.0:
         var sp := Vector2(bv.x, bv.z).length()
         for p in P:
-            if p == null or p.r <= 0 or not is_instance_valid(p.n) or p.n.is_queued_for_deletion():
+            if p == null or p.r < 0 or not is_instance_valid(p.n) or p.n.is_queued_for_deletion():
                 continue
             var gk: bool = p.r == 0
             var pp: Vector3 = p.n.position
