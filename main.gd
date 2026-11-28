@@ -721,18 +721,18 @@ func add_procedural_face(head_root: Node3D, skin: Material, hair_color: Color):
     var dark := mat(Color("17120f"), .55)
     var hair := mat(hair_color, .9)
     for side in [-1.0, 1.0]:
-        part(head_root, sph(.043), Vector3(side * .19, .92, .015), skin)
-        part(head_root, sph(.028), Vector3(side * .078, .965, .169), white)
-        part(head_root, sph(.014), Vector3(side * .078, .965, .194), dark)
-        var brow := part(head_root, bx(.075, .018, .018), Vector3(side * .078, 1.015, .17), hair)
+        part(head_root, sph(.043), Vector3(side * .19, 0.0, .015), skin)
+        part(head_root, sph(.028), Vector3(side * .078, .045, .169), white)
+        part(head_root, sph(.014), Vector3(side * .078, .045, .194), dark)
+        var brow := part(head_root, bx(.075, .018, .018), Vector3(side * .078, .095, .17), hair)
         brow.rotation.z = side * -.12
-    part(head_root, sph(.027), Vector3(0, .91, .205), skin)
-    part(head_root, bx(.075, .012, .012), Vector3(0, .855, .184), dark)
+    part(head_root, sph(.027), Vector3(0, -.015, .205), skin)
+    part(head_root, bx(.075, .012, .012), Vector3(0, -.075, .184), dark)
     # A small hairline and side locks make the generated faces less uniform.
-    var hair_cap: MeshInstance3D = part(head_root, sph(.145), Vector3(0, 1.075, -.005), hair)
+    var hair_cap: MeshInstance3D = part(head_root, sph(.145), Vector3(0, .155, -.005), hair)
     hair_cap.scale = Vector3(1.0, .48, .9)
     for side in [-1.0, 1.0]:
-        part(head_root, sph(.055), Vector3(side * .16, 1.0, .035), hair)
+        part(head_root, sph(.055), Vector3(side * .16, .075, .035), hair)
 
 func mk_player(t: int, r: int):
     if lib != null and mk_model(t, r):
