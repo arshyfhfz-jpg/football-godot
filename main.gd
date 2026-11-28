@@ -618,7 +618,7 @@ func entry(n: Node3D, t: int, r: int) -> Dictionary:
     return {"n": n, "t": t, "r": r, "v": Vector3.ZERO, "st": 0.0, "h": 0.0, "cdn": 0.0, "home": Vector3(dr * X[r], 0, Z[r]),
         "ph": randf() * 6.0, "sa": 0.0, "ky": 0.0, "tk": 0.0, "yc": 0, "cur": "",
         "fall_dir": Vector3.ZERO, "slide_dir": Vector3.ZERO, "hit_cd": 0.0, "sv": 0.0, "sd": Vector3.ZERO,
-        "head_t": 0.0, "dribble_t": 0.0, "keeper_catch": false}
+        "head_t": 0.0, "dribble_t": 0.0, "kick_t": 0.0, "kick_kind": "", "keeper_catch": false}
 
 func mk_model(t: int, r: int) -> bool:
     var packed: PackedScene = load(MODEL_DIR + "player.fbx") as PackedScene
@@ -822,6 +822,7 @@ func animate(dt: float):
         p.ky = max(0.0, p.ky - dt)
         p.sv = maxf(0.0, p.sv - dt)
         p.head_t = maxf(0.0, p.head_t - dt)
+        p.kick_t = maxf(0.0, p.kick_t - dt)
         p.dribble_t = lerpf(p.dribble_t, 1.0 if own == p and s > .5 else 0.0, minf(1.0, dt * 7.0))
         if p.has("keeper_catch") and own != p:
             p.keeper_catch = false
@@ -879,6 +880,24 @@ func animate(dt: float):
             p.wr.rotation.x = -.15
             p.fl.rotation.x = -.35
             p.fr.rotation.x = -.35
+        elif p.kick_t > 0.0:
+            var kick_duration: float = .42 if p.kick_kind == "shot" else .34
+            var kick_phase: float = 1.0 - p.kick_t / kick_duration
+            var swing: float = sin(clamp(kick_phase * PI, 0.0, PI))
+            b.rotation.x = -.10 - .12 * swing
+            b.rotation.z = -.08 * swing
+            b.position.y = .95
+            p.hl.rotation.x = -.18 - .12 * swing
+            p.hr.rotation.x = .22 + .10 * swing
+            p.kl.rotation.x = -.10
+            p.kr.rotation.x = -.05 - (1.05 if p.kick_kind == "shot" else .62) * swing
+            p.al.rotation.x = -.55 - .35 * swing
+            p.ar.rotation.x = .65 + .25 * swing
+            p.el.rotation.x = -.35
+            p.er.rotation.x = -.35
+            p.fl.rotation.x = .25 + .65 * swing
+            p.fr.rotation.x = -.12
+            p.head.rotation.x = -.08 * swing
         elif p.st > 0:
             var fall_progress: float = clamp((1.05 - p.st) / 1.05, 0.0, 1.0)
             var recover: float = smoothstep(.68, 1.0, fall_progress)
@@ -969,6 +988,8 @@ func reset():
         p.h = 0.0
         p.cdn = 0.0
         p.ky = 0.0
+        p.kick_t = 0.0
+        p.kick_kind = ""
         p.tk = 0.0
         p.sa = 0.0
         p.n.rotation.y = PI / 2 if p.t == 0 else -PI / 2
@@ -1272,10 +1293,16 @@ func ctl_update(dt: float):
 
 func kick(dir: Vector3, sp: float, up: float, is_pass := false):
     dir.y = 0
-    if own != null:
-        own.ky = .35
+    var kicker = own
+    if kicker != null and is_instance_valid(kicker.n):
+        kicker.ky = .35
+        kicker.kick_t = .42 if not is_pass else .34
+        kicker.kick_kind = "pass" if is_pass else "shot"
+        var face_dir: Vector3 = dir.normalized()
+        if face_dir.length_squared() > .001:
+            kicker.n.rotation.y = atan2(face_dir.x, face_dir.z)
         if is_pass:
-            mark_off(own)
+            mark_off(kicker)
     if dir.length_squared() < 0.001:
         dir = Vector3(1, 0, 0) if lt == 0 else Vector3(-1, 0, 0)
     bv = dir.normalized() * sp + Vector3(0, up, 0)
