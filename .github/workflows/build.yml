@@ -18,7 +18,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Install Java and tools
         run: |
@@ -78,7 +78,7 @@ jobs:
           godot --headless --path . --export-debug "Android" build/football-godot.apk
 
       - name: Upload APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: football-godot-APK
           path: build/football-godot.apk
