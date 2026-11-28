@@ -1689,8 +1689,10 @@ func chg(i: int, d: int):
 
 func open_settings():
     var dialog := AcceptDialog.new()
-    dialog.title = "الإعدادات"
-    dialog.dialog_text = "تُحفظ خيارات الملعب ووقت المباراة والكاميرا والتحكم تلقائياً. اخترها من مركز المباراة."
+    dialog.title = "ملخص إعدادات المباراة"
+    dialog.dialog_text = "الملعب: %s\nطريقة اللعب: %s\nمدة الشوط: %s\nالكاميرا: %s\nالتقريب: %s\nالتحكم: %s\nالجودة: %s\n\nيمكن تعديل كل خيار من الأسهم في مركز المباراة، وتُحفظ الاختيارات تلقائياً." % [
+        opt_text(4), opt_text(5), opt_text(6), opt_text(7), opt_text(8), opt_text(9),
+        ["منخفضة", "متوازنة", "عالية"][quality_level]]
     menu.add_child(dialog)
     dialog.popup_centered()
 
