@@ -809,7 +809,6 @@ func animate(dt: float):
         p.sa += (min(1.0, s / 6.0) - p.sa) * min(1.0, dt * 8)
         p.ph += s * dt * 1.7
         p.ky = max(0.0, p.ky - dt)
-        p.tk = max(0.0, p.tk - dt)
         if p.has("ap"):
             model_anim(p, win, s)
             n.position.y = 0
@@ -1380,6 +1379,8 @@ func move(dt: float):
                     victim.st = maxf(victim.st, .72)
                     victim.fall_dir = -normal if victim == pa else normal
                     victim.hit_cd = 1.0
+                    pa.hit_cd = maxf(pa.hit_cd, .65)
+                    pc.hit_cd = maxf(pc.hit_cd, .65)
                     victim.v = Vector3.ZERO
                 var o := dv / dl * (.78 - dl) * .5
                 a.position -= o
