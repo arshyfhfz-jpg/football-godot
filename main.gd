@@ -1175,6 +1175,10 @@ func start_game():
     half = 1
     tl = 90.0
     kt = 0
+    # A new match must not inherit the previous match's full-time state.
+    ft = false
+    pause = 0.0
+    goal_pend = false
     reset()
     menu.visible = false
     hud.visible = true
