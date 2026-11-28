@@ -68,6 +68,7 @@ var crowd_visual: MultiMeshInstance3D
 var game_environment: Environment
 var sun_light: DirectionalLight3D
 var quality_button: Button
+const SETTINGS_PATH := "user://football3d_settings.cfg"
 const MODEL_DIR := "res://models/"
 const MODEL_SCALE := 1.0
 const MODEL_YAW := 0.0
@@ -109,6 +110,9 @@ func _ready():
     # Android devices (including Realme 7) use the mobile rendering profile.
     mobile_build = OS.get_name() == "Android" or OS.has_feature("mobile")
     quality_level = 1 if mobile_build else 2
+    var saved_settings := ConfigFile.new()
+    if saved_settings.load(SETTINGS_PATH) == OK:
+        quality_level = clampi(int(saved_settings.get_value("video", "quality", quality_level)), 0, 2)
     game_environment = env
     env.glow_enabled = not mobile_build
     env.adjustment_enabled = true
@@ -145,6 +149,35 @@ func _ready():
         var a := i * TAU / 28.0
         var seg := box(Vector3(cos(a) * 5, .02, sin(a) * 5), Vector3(1.2, .02, .15), W)
         seg.rotation.y = -a - PI / 2
+    # Regulation penalty areas and corner flags add useful pitch definition.
+    for side in [-1, 1]:
+        box(Vector3(side * (L - 16.5), .035, 0), Vector3(.14, .025, 20), W)
+        for z in [-10.0, 10.0]:
+            box(Vector3(side * (L - 8.25), .035, z), Vector3(16.5, .025, .14), W)
+        box(Vector3(side * (L - 5.5), .04, 0), Vector3(.14, .025, 11), W)
+        for z in [-5.5, 5.5]:
+            box(Vector3(side * (L - 2.75), .04, z), Vector3(5.5, .025, .14), W)
+        var spot := MeshInstance3D.new()
+        var spot_mesh := CylinderMesh.new()
+        spot_mesh.top_radius = .16
+        spot_mesh.bottom_radius = .16
+        spot_mesh.height = .025
+        spot.mesh = spot_mesh
+        spot.position = Vector3(side * (L - 11), .045, 0)
+        spot.material_override = mat(W, .9)
+        add_child(spot)
+    for sx in [-1, 1]:
+        for sz in [-1, 1]:
+            var pole := MeshInstance3D.new()
+            var pole_mesh := CylinderMesh.new()
+            pole_mesh.top_radius = .035
+            pole_mesh.bottom_radius = .035
+            pole_mesh.height = 1.1
+            pole.mesh = pole_mesh
+            pole.position = Vector3(sx * (L - .25), .55, sz * (WD - .25))
+            pole.material_override = mat(Color("eeeeee"), .5)
+            add_child(pole)
+            box(Vector3(sx * (L - .25) + .22, .92, sz * (WD - .25)), Vector3(.42, .24, .035), Color("ffd54f"))
     var mm := MultiMesh.new()
     mm.transform_format = MultiMesh.TRANSFORM_3D
     mm.use_colors = true
@@ -302,12 +335,18 @@ func apply_quality_profile():
         sun_light.shadow_enabled = high and not mobile_build
     if crowd_visual != null and crowd_visual.multimesh != null:
         crowd_visual.multimesh.visible_instance_count = 640 if quality_level == 0 else 1280
-    Engine.max_fps = 60
+    # Conservative mobile caps improve frame pacing and reduce thermal spikes.
+    Engine.max_fps = [30, 45, 60][quality_level] if mobile_build else 60
     if quality_button != null:
         quality_button.text = "الجودة: " + ["منخفضة", "متوازنة", "عالية"][quality_level]
 
 func cycle_quality():
     quality_level = (quality_level + 1) % 3
+    var saved_settings := ConfigFile.new()
+    saved_settings.set_value("video", "quality", quality_level)
+    var save_error := saved_settings.save(SETTINGS_PATH)
+    if save_error != OK:
+        push_warning("تعذر حفظ إعدادات الجودة: " + str(save_error))
     apply_quality_profile()
 
 func build_touch_joystick():
