@@ -310,6 +310,8 @@ func pause_game():
     if not playing or replaying or manual_paused:
         return
     manual_paused = true
+    action_touches.clear()
+    sprint = false
     pause_panel.visible = true
 
 func resume_game():
