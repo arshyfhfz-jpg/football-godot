@@ -415,12 +415,15 @@ func update_match_radar():
             continue
         var px: float = clamp((p.n.position.x + L) / (2.0 * L), 0.0, 1.0)
         var pz: float = clamp((p.n.position.z + WD) / (2.0 * WD), 0.0, 1.0)
-        radar_dots[i].position = Vector2(8.0 + px * 152.0, 8.0 + pz * 84.0)
+        radar_dots[i].position = Vector2(8.0 + px * 140.0, 8.0 + pz * 72.0)
+        radar_dots[i].color = Color("ffca28") if p.t == 0 else Color("ef5350")
         radar_dots[i].visible = true
+    for i in range(count, radar_dots.size()):
+        radar_dots[i].visible = false
     if radar_ball_dot != null:
         var bx: float = clamp((ball.position.x + L) / (2.0 * L), 0.0, 1.0)
         var bz: float = clamp((ball.position.z + WD) / (2.0 * WD), 0.0, 1.0)
-        radar_ball_dot.position = Vector2(8.0 + bx * 152.0, 8.0 + bz * 84.0)
+        radar_ball_dot.position = Vector2(8.0 + bx * 140.0, 8.0 + bz * 72.0)
 
 func update_ball_shadow():
     if ball_shadow == null or ball == null:
@@ -431,7 +434,7 @@ func update_ball_shadow():
     ball_shadow.scale = Vector3(shadow_scale, 1.0, shadow_scale)
     var shadow_material := ball_shadow.material_override as StandardMaterial3D
     if shadow_material != null:
-        shadow_material.albedo_color.a = lerpf(.24, .07, height_ratio)
+        shadow_material.albedo_color = Color(.015, .025, .018, lerpf(.24, .07, height_ratio))
 
 func apply_ui_layout():
     if hud == null or menu == null or vignette == null:
