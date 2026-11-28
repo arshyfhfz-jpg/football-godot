@@ -618,9 +618,12 @@ func mk_model(t: int, r: int) -> bool:
             continue
         for i in mi.mesh.get_surface_count():
             var sm := mi.mesh.surface_get_material(i)
-            if sm != null and String(sm.resource_name).contains("Joint"):
+            var material_name := String(sm.resource_name).to_lower() if sm != null else ""
+            # Preserve the FBX skin, hair, boots and shading materials. Only
+            # recolor clearly named uniform surfaces for each team.
+            if material_name.contains("joint"):
                 mi.set_surface_override_material(i, jm)
-            else:
+            elif material_name.contains("shirt") or material_name.contains("jersey") or material_name.contains("uniform") or material_name.contains("cloth"):
                 mi.set_surface_override_material(i, mt)
     var ap := find_ap(m)
     if ap == null:
