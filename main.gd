@@ -715,7 +715,8 @@ func add_procedural_face(head_root: Node3D, skin: Material, hair_color: Color):
     part(head_root, sph(.027), Vector3(0, .91, .205), skin)
     part(head_root, bx(.075, .012, .012), Vector3(0, .855, .184), dark)
     # A small hairline and side locks make the generated faces less uniform.
-    part(head_root, sph(.145), Vector3(0, 1.075, -.005), hair).scale = Vector3(1.0, .48, .9)
+    var hair_cap: MeshInstance3D = part(head_root, sph(.145), Vector3(0, 1.075, -.005), hair)
+    hair_cap.scale = Vector3(1.0, .48, .9)
     for side in [-1.0, 1.0]:
         part(head_root, sph(.055), Vector3(side * .16, 1.0, .035), hair)
 
