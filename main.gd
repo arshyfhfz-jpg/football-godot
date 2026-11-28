@@ -240,8 +240,9 @@ func _ready():
     sb.text = "ركض"
     sb.position = Vector2(930, 410)
     sb.size = Vector2(110, 110)
-    sb.modulate = Color(1, 1, 1, .6)
-    sb.add_theme_font_size_override("font_size", 28)
+    sb.modulate = Color.WHITE
+    sb.add_theme_font_size_override("font_size", 26)
+    style_button(sb, Color("80cbc4"))
     sb.button_down.connect(func(): sprint = true)
     sb.button_up.connect(func(): sprint = false)
     hud.add_child(sb)
@@ -354,7 +355,8 @@ func build_pause_ui():
     resume.text = "متابعة المباراة"
     resume.position = Vector2(440, 330)
     resume.size = Vector2(400, 76)
-    resume.add_theme_font_size_override("font_size", 32)
+    resume.add_theme_font_size_override("font_size", 30)
+    style_button(resume, Color("66bb6a"))
     resume.pressed.connect(resume_game)
     pause_panel.add_child(resume)
     var leave := Button.new()
@@ -362,6 +364,7 @@ func build_pause_ui():
     leave.position = Vector2(440, 430)
     leave.size = Vector2(400, 76)
     leave.add_theme_font_size_override("font_size", 28)
+    style_button(leave, Color("ef5350"))
     leave.pressed.connect(return_to_menu)
     pause_panel.add_child(leave)
 
@@ -414,13 +417,34 @@ func mk_label(pos: Vector2, fs: int) -> Label:
     hud.add_child(l)
     return l
 
+func style_button(b: Button, accent: Color = Color("42a5f5")):
+    var normal := StyleBoxFlat.new()
+    normal.bg_color = Color(0.035, 0.075, 0.13, 0.88)
+    normal.border_color = accent
+    normal.set_border_width_all(2)
+    normal.set_corner_radius_all(18)
+    normal.shadow_color = Color(0, 0, 0, 0.28)
+    normal.shadow_size = 4
+    var hover: StyleBoxFlat = normal.duplicate()
+    hover.bg_color = Color(0.08, 0.16, 0.25, 0.96)
+    var pressed: StyleBoxFlat = normal.duplicate()
+    pressed.bg_color = accent.darkened(0.48)
+    b.add_theme_stylebox_override("normal", normal)
+    b.add_theme_stylebox_override("hover", hover)
+    b.add_theme_stylebox_override("pressed", pressed)
+    b.add_theme_stylebox_override("focus", normal)
+    b.add_theme_color_override("font_color", Color.WHITE)
+    b.add_theme_color_override("font_hover_color", Color("fff3c4"))
+    b.add_theme_color_override("font_pressed_color", Color.WHITE)
+
 func mk_btn(txt: String, pos: Vector2, s: float, f: Callable):
     var b := Button.new()
     b.text = txt
     b.position = pos
     b.size = Vector2(s, s)
-    b.modulate = Color(1, 1, 1, .6)
-    b.add_theme_font_size_override("font_size", 28)
+    b.modulate = Color.WHITE
+    b.add_theme_font_size_override("font_size", 26)
+    style_button(b, Color("64b5f6"))
     b.pressed.connect(f)
     hud.add_child(b)
 
@@ -1442,7 +1466,8 @@ func menu_btn(txt: String, pos: Vector2, size: Vector2, f: Callable):
     b.text = txt
     b.position = pos
     b.size = size
-    b.add_theme_font_size_override("font_size", 34)
+    b.add_theme_font_size_override("font_size", 30)
+    style_button(b, Color("ffd54f"))
     b.pressed.connect(f)
     menu.add_child(b)
 
