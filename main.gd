@@ -53,6 +53,8 @@ var switch_button: Button
 var sprint_button: Button
 var pause_button: Button
 var stadium_name := "الملعب الوطني"
+var stadium_trim: Array = []
+var field_stripes: Array = []
 var form := [0, 0]
 var kit := []
 var playing := false
@@ -154,7 +156,8 @@ func _ready():
     cam.position = Vector3(0, 22, 32)
     add_child(cam)
     for i in 12:
-        box(Vector3(-L + (i + 0.5) * L / 6.0, -0.05, 0), Vector3(L / 6.0, 0.1, 2 * WD + 4), Color("2e7d32") if i % 2 == 0 else Color("388e3c"))
+        var stripe := box(Vector3(-L + (i + 0.5) * L / 6.0, -0.05, 0), Vector3(L / 6.0, 0.1, 2 * WD + 4), Color("2e7d32") if i % 2 == 0 else Color("388e3c"))
+        field_stripes.append(stripe)
     var W := Color.WHITE
     box(Vector3(0, .02, -WD), Vector3(2 * L, .02, .15), W)
     box(Vector3(0, .02, WD), Vector3(2 * L, .02, .15), W)
@@ -221,7 +224,8 @@ func _ready():
                 mm.set_instance_color(k, pal[randi() % pal.size()])
                 k += 1
         # Continuous upper fascia gives each stand a finished stadium edge.
-        box(Vector3(0, 8.2, side * 34.0), Vector3(124, .55, 2.0), Color("263238"))
+        var fascia := box(Vector3(0, 8.2, side * 34.0), Vector3(124, .55, 2.0), Color("263238"))
+        stadium_trim.append(fascia)
     # Four simple floodlight masts frame the stadium without expensive real-time lights.
     for sx in [-1, 1]:
         for sz in [-1, 1]:
@@ -1696,6 +1700,9 @@ func apply_stadium_profile():
     var skies := [Color("8bb8dc"), Color("17263f"), Color("e6a36c")]
     var ambient := [Color("b7c8d8"), Color("59677f"), Color("e3a27a")]
     var energies := [1.0, 0.48, 0.82]
+    var grass_a := [Color("2e7d32"), Color("164b35"), Color("397b43")]
+    var grass_b := [Color("388e3c"), Color("1d5b40"), Color("4b8c50")]
+    var trim_colors := [Color("263238"), Color("101c2c"), Color("5d4037")]
     game_environment.background_mode = Environment.BG_COLOR
     game_environment.background_color = skies[sel[4]]
     game_environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
@@ -1703,6 +1710,10 @@ func apply_stadium_profile():
     sun_light.light_energy = energies[sel[4]]
     sun_light.rotation_degrees = [Vector3(-55, -30, 0), Vector3(-35, -10, 0), Vector3(-12, 35, 0)][sel[4]]
     stadium_name = ["الملعب الوطني", "ملعب المدينة", "الملعب الساحلي"][sel[4]]
+    for i in field_stripes.size():
+        field_stripes[i].material_override = mat(grass_a[sel[4]] if i % 2 == 0 else grass_b[sel[4]], .95)
+    for fascia in stadium_trim:
+        fascia.material_override = mat(trim_colors[sel[4]], .72)
 
 func apply_camera_profile():
     if cam == null:
