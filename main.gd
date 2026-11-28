@@ -100,7 +100,8 @@ func _ready():
     env.sky = sky
     env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
     env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-    var mobile_build: bool = OS.has_feature("mobile")
+    # Android devices (including Realme 7) use the mobile rendering profile.
+    var mobile_build: bool = OS.get_name() == "Android" or OS.has_feature("mobile")
     env.glow_enabled = not mobile_build
     env.adjustment_enabled = true
     env.adjustment_contrast = 1.08
@@ -110,7 +111,7 @@ func _ready():
     add_child(we)
     var sun := DirectionalLight3D.new()
     sun.rotation_degrees = Vector3(-55, -30, 0)
-    sun.shadow_enabled = not mobile_build
+    sun.shadow_enabled = false if mobile_build else true
     sun.directional_shadow_max_distance = 90.0
     add_child(sun)
     cam = Camera3D.new()
@@ -164,6 +165,13 @@ func _ready():
     ball.mesh = sm
     add_child(ball)
     build_teams()
+    if mobile_build:
+        # Disable shadow casting on every 3D instance for a clean, stable
+        # mobile frame; the directional light is also shadow-free above.
+        for node in find_children("*", "GeometryInstance3D", true, false):
+            var geometry := node as GeometryInstance3D
+            if geometry != null:
+                geometry.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     ui = CanvasLayer.new()
     add_child(ui)
     vignette = TextureRect.new()
@@ -171,6 +179,9 @@ func _ready():
     var gr := Gradient.new()
     gr.colors = PackedColorArray([Color(0, 0, 0, 0), Color(0, 0, 0, .6)])
     gr.offsets = PackedFloat32Array([.5, 1.0])
+    # The old radial vignette darkened up to 60% of the screen edges
+    # and looked like a large unexplained shadow on mobile.
+    gr.colors = PackedColorArray([Color(0, 0, 0, 0), Color(0, 0, 0, 0)])
     gt.gradient = gr
     gt.fill = GradientTexture2D.FILL_RADIAL
     gt.fill_from = Vector2(.5, .5)
