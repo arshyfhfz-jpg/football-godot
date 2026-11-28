@@ -1423,7 +1423,7 @@ func move(dt: float):
         if p.r == 0 and own != p and p.st <= 0.0 and p.sv <= 0.0:
             var goal_x: float = -L if p.t == 0 else L
             var toward_goal: bool = (p.t == 0 and bv.x < -0.5) or (p.t == 1 and bv.x > 0.5)
-            if toward_goal and (ball.position.x - goal_x) * (-1.0 if p.t == 0 else 1.0) < 24.0:
+            if toward_goal and absf(ball.position.x - goal_x) < 24.0:
                 var time_to_line: float = clamp((goal_x - ball.position.x) / bv.x, 0.0, 1.25)
                 var predicted_z: float = clamp(ball.position.z + bv.z * time_to_line, -GW * .82, GW * .82)
                 var keeper_home_x: float = goal_x + (1.25 if p.t == 0 else -1.25)
@@ -1696,7 +1696,15 @@ func ball_update(dt: float):
                 own = null
                 cd = .28
                 break
-            var in_keeper_area: bool = (ball.position.x - keeper_goal_x) * (-1.0 if p.t == 0 else 1.0) < 18.0 and abs(ball.position.z) < 13.0
+            if not gk and distance < .9 and ball.position.y >= .48 and ball.position.y < 1.25 and sp > 3.5 and p.st <= 0.0:
+                p.ky = .34
+                var attack_dir: float = 1.0 if p.t == 0 else -1.0
+                var volley_dir := Vector3(attack_dir, .28, clamp(-ball.position.z * .025, -.3, .3)).normalized()
+                bv = volley_dir * clamp(sp * .75, 5.0, 10.5) + Vector3(0, 1.2, 0)
+                own = null
+                cd = .32
+                break
+            var in_keeper_area: bool = absf(ball.position.x - keeper_goal_x) < 18.0 and abs(ball.position.z) < 13.0
             if gk and in_keeper_area and distance < 1.85 and ball.position.y < 2.8 and sp >= 8.0 and p.sv <= 0.0 and p.st <= 0.0:
                 var save_side: Vector3 = Vector3(ball.position.x - pp.x, 0, ball.position.z - pp.z).normalized()
                 p.sv = .65
