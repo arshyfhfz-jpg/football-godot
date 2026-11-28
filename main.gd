@@ -303,7 +303,11 @@ func load_lib():
         var path: String = MODEL_DIR + nm + ".fbx"
         if not ResourceLoader.exists(path):
             continue
-        var inst: Node = load(path).instantiate()
+        var packed: PackedScene = load(path) as PackedScene
+        if packed == null:
+            push_warning("تعذر تحميل ملف الحركة: " + path)
+            continue
+        var inst: Node = packed.instantiate()
         var ap := find_ap(inst)
         if ap != null:
             for an in ap.get_animation_list():
@@ -324,10 +328,17 @@ func entry(n: Node3D, t: int, r: int) -> Dictionary:
     return {"n": n, "t": t, "r": r, "v": Vector3.ZERO, "st": 0.0, "h": 0.0, "cdn": 0.0, "home": Vector3(dr * X[r], 0, Z[r]),
         "ph": randf() * 6.0, "sa": 0.0, "ky": 0.0, "tk": 0.0, "yc": 0, "cur": ""}
 
-func mk_model(t: int, r: int):
+func mk_model(t: int, r: int) -> bool:
+    var packed: PackedScene = load(MODEL_DIR + "player.fbx") as PackedScene
+    if packed == null:
+        push_warning("تعذر تحميل نموذج اللاعب player.fbx؛ سيتم استخدام النموذج البديل")
+        return false
     var n := Node3D.new()
     add_child(n)
-    var m: Node3D = load(MODEL_DIR + "player.fbx").instantiate()
+    var m: Node3D = packed.instantiate() as Node3D
+    if m == null:
+        n.queue_free()
+        return false
     m.scale = Vector3.ONE * MODEL_SCALE
     m.rotation.y = MODEL_YAW
     n.add_child(m)
@@ -336,6 +347,8 @@ func mk_model(t: int, r: int):
     var jm := mat(Color("222222"), .5)
     for node in m.find_children("*", "MeshInstance3D", true, false):
         var mi := node as MeshInstance3D
+        if mi.mesh == null:
+            continue
         for i in mi.mesh.get_surface_count():
             var sm := mi.mesh.surface_get_material(i)
             if sm != null and String(sm.resource_name).contains("Joint"):
@@ -362,6 +375,7 @@ func mk_model(t: int, r: int):
     var d := entry(n, t, r)
     d["ap"] = ap
     P.append(d)
+    return true
 
 func model_anim(p, win: int, s: float):
     var want := "idle"
@@ -379,7 +393,14 @@ func model_anim(p, win: int, s: float):
         want = "run"
         spd = clamp(s / 5.0, .7, 1.5)
     var ap: AnimationPlayer = p.ap
-    if p.cur != want and ap.has_animation(want):
+    if want == "cheer" and not ap.has_animation("cheer"):
+        want = "idle"
+    if not ap.has_animation(want):
+        if ap.has_animation("idle"):
+            want = "idle"
+        else:
+            return
+    if p.cur != want:
         ap.play(want, .15)
         p.cur = want
     ap.speed_scale = spd * (.5 if replaying else 1.0)
@@ -388,8 +409,7 @@ func model_anim(p, win: int, s: float):
         p.n.rotation.y = lerp_angle(p.n.rotation.y, atan2(d.x, d.z), .08)
 
 func mk_player(t: int, r: int):
-    if lib != null:
-        mk_model(t, r)
+    if lib != null and mk_model(t, r):
         return
     var n := Node3D.new()
     n.scale = Vector3.ONE * .95
@@ -519,28 +539,82 @@ func animate(dt: float):
 
 func reset():
     for p in P:
+        if not is_instance_valid(p.n):
+            continue
         p.n.position = p.home
         p.v = Vector3.ZERO
+        p.st = 0.0
+        p.h = 0.0
+        p.cdn = 0.0
+        p.ky = 0.0
+        p.tk = 0.0
+        p.sa = 0.0
         p.n.rotation.y = PI / 2 if p.t == 0 else -PI / 2
     var k = null
+    # Prefer a forward player for kick-off, then any outfield player, then the keeper.
     for p in P:
         if p.t == kt and p.r >= 9:
             k = p
+            break
     if k == null:
         for p in P:
             if p.t == kt and p.r > 0:
                 k = p
+                break
+    if k == null:
+        for p in P:
+            if p.t == kt:
+                k = p
+                break
     swt = 0.0
     card.visible = false
     off_list = []
+    off_t = 0.0
     rec.clear()
+    replaying = false
+    rp_f = 0.0
+    goal_pend = false
+    sprint = false
+    joy = Vector2.ZERO
+    jid = -1
+    w_shoot = false
+    w_pass = false
+    w_tkl = false
+    if k == null:
+        own = null
+        ctl = null
+        bv = Vector3.ZERO
+        push_warning("لا يوجد لاعب متاح لتنفيذ بداية اللعب للفريق المحدد")
+        return
     k.n.position = Vector3(-(1 if kt == 0 else -1) * .9, 0, 0)
     own = k
+    ball.position = k.n.position + Vector3(sin(k.n.rotation.y), 0, cos(k.n.rotation.y)) * .75 + Vector3(0, .2, 0)
     ctl = null
-    for p in P:
-        if p.t == 0 and p.r >= 9:
-            ctl = p
+    ensure_controlled_player()
     bv = Vector3.ZERO
+
+func ensure_controlled_player():
+    if ctl != null and P.has(ctl) and is_instance_valid(ctl.n) and not ctl.n.is_queued_for_deletion():
+        return
+    var best = null
+    var best_distance := INF
+    for p in P:
+        if p.t != 0 or not is_instance_valid(p.n) or p.n.is_queued_for_deletion():
+            continue
+        # Prefer an outfield player; if all have been sent off, allow the keeper.
+        if p.r == 0:
+            continue
+        var distance: float = p.n.position.distance_to(ball.position)
+        if distance < best_distance:
+            best_distance = distance
+            best = p
+    if best == null:
+        for p in P:
+            if p.t == 0 and is_instance_valid(p.n) and not p.n.is_queued_for_deletion():
+                best = p
+                break
+    ctl = best
+    swt = 0.4
 
 func _input(e):
     if replaying and e is InputEventScreenTouch and e.pressed:
@@ -628,7 +702,7 @@ func _process(dt: float):
     msg_t -= dt
     if msg_t <= 0 and big.text != "" and pause <= 0:
         big.text = ""
-    ctl_update()
+    ctl_update(dt)
     for p in P:
         if p != ctl:
             ai(p, dt)
@@ -639,7 +713,14 @@ func _process(dt: float):
     cam_follow(dt)
     lab.text = "%d - %d    الشوط %d    %d:%02d" % [sc[0], sc[1], half, int(tl) / 60, int(tl) % 60]
 
-func ctl_update():
+func ctl_update(dt: float):
+    ensure_controlled_player()
+    if ctl == null:
+        w_shoot = false
+        w_pass = false
+        w_tkl = false
+        sprint = false
+        return
     if swt <= 0:
         var best = null
         var bd := 1e9
@@ -659,14 +740,16 @@ func ctl_update():
     var spd := 7.0
     if sprint and stam > 0 and i.length() > .3:
         spd = 9.2
-        stam = max(0.0, stam - .3 * get_process_delta_time())
+        stam = max(0.0, stam - .3 * dt)
     else:
-        stam = min(1.0, stam + .12 * get_process_delta_time())
+        stam = min(1.0, stam + .12 * dt)
     pb.value = stam
     ctl.v = Vector3(i.x, 0, i.y) * spd
     var can: bool = own == ctl or (own == null and ctl.n.position.distance_to(ball.position) < 1.3 and ball.position.y < 1.0)
     if (w_shoot or Input.is_action_just_pressed("ui_accept")) and can:
         var dir: Vector3 = Vector3(i.x, 0, i.y) if i.length() > .3 else Vector3(1, 0, -ctl.n.position.z * .05)
+        if dir.length_squared() < 0.001:
+            dir = Vector3(1, 0, 0) if ctl.t == 0 else Vector3(-1, 0, 0)
         kick(dir, 18.0, 4.0)
     if w_pass and can:
         var m = mate(ctl)
@@ -687,6 +770,8 @@ func kick(dir: Vector3, sp: float, up: float, is_pass := false):
         own.ky = .35
         if is_pass:
             mark_off(own)
+    if dir.length_squared() < 0.001:
+        dir = Vector3(1, 0, 0) if lt == 0 else Vector3(-1, 0, 0)
     bv = dir.normalized() * sp + Vector3(0, up, 0)
     own = null
     cd = .35
@@ -730,7 +815,11 @@ func ai(p, dt: float):
             tgt = pos
             if p.h > 1.0:
                 var m = mate(p)
-                kick(m.n.position - pos, 14.0, 2.0)
+                if m != null:
+                    kick(m.n.position - pos, 14.0, 2.0)
+                else:
+                    own = null
+                    bv = Vector3(dr * 8.0, 2.0, 0)
         else:
             p.h = 0.0
     else:
@@ -746,7 +835,10 @@ func ai(p, dt: float):
                     kick(Vector3(dr * L - pos.x, 0, randf_range(-GW + 1, GW - 1) - pos.z), 16.0, randf() * 3 + .5)
                 elif randf() < .25:
                     var m = mate(p)
-                    kick(m.n.position - pos, 13.0, 0.0, true)
+                    if m != null:
+                        kick(m.n.position - pos, 13.0, 0.0, true)
+                    else:
+                        kick(Vector3(dr, 0, 0), 13.0, 0.0)
         elif p == chaser(p.t) and not mine:
             tgt = ball.position
             sp = 5.9
@@ -792,10 +884,12 @@ func line_for(t: int) -> float:
     var dr: float = 1.0 if t == 0 else -1.0
     var xs := []
     for q in P:
-        if q.t != t:
+        if q.t != t and is_instance_valid(q.n) and not q.n.is_queued_for_deletion():
             xs.append(q.n.position.x * dr)
+    if xs.is_empty():
+        return 0.0
     xs.sort()
-    return xs[xs.size() - 2]
+    return xs[max(0, xs.size() - 2)]
 
 func mark_off(k):
     var dr: float = 1.0 if k.t == 0 else -1.0
@@ -850,7 +944,12 @@ func foul(a, v):
             ctl = null
             swt = 0.0
         P.erase(a)
-        a.n.queue_free()
+        # Replay frames before/after a dismissal have different roster layouts.
+        # Drop the old recording so players are never mapped to the wrong frame.
+        rec.clear()
+        if is_instance_valid(a.n):
+            a.n.queue_free()
+        ensure_controlled_player()
     var sx := 1.0 if v.t == 0 else -1.0
     if pos.x * sx > L - 8 and abs(pos.z) < 10:
         penalty(sx, v.t)
@@ -875,9 +974,20 @@ func restart(pos: Vector3, team: int, txt: String, gk := false):
             if d < bd:
                 bd = d
                 best = p
+    if best == null:
+        for p in P:
+            if p.t == team and is_instance_valid(p.n) and not p.n.is_queued_for_deletion():
+                best = p
+                break
+    if best == null:
+        own = null
+        bv = Vector3.ZERO
+        push_warning("تعذر تنفيذ استئناف اللعب: لا يوجد لاعب متاح للفريق")
+        return
     best.n.position = pos
     best.n.rotation.y = atan2(-pos.x, -pos.z)
     best.v = Vector3.ZERO
+    best.st = 0.0
     own = best
     bv = Vector3.ZERO
     cd = .3
@@ -1069,6 +1179,10 @@ func rec_frame():
         rec.pop_front()
 
 func start_replay():
+    if rec.size() < 2:
+        replaying = false
+        reset()
+        return
     replaying = true
     rp_f = 0.0
     big.text = ""
@@ -1080,6 +1194,13 @@ func start_replay():
             c.visible = false
 
 func do_replay(dt: float):
+    if rec.is_empty():
+        replaying = false
+        rp_lab.visible = false
+        for b in bars:
+            b.visible = false
+        reset()
+        return
     rp_f += dt * 30.0
     var idx := int(rp_f)
     if idx >= rec.size():
