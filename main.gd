@@ -1157,23 +1157,46 @@ func restart(pos: Vector3, team: int, txt: String, gk := false):
 
 func ball_update(dt: float):
     if own != null:
-        var n: Node3D = own.n
-        lt = own.t
-        if own.t != off_team:
-            off_list = []
-        var ph: float = own.ph
-        var sa: float = own.sa
-        ball.position = n.position + Vector3(sin(n.rotation.y), 0, cos(n.rotation.y)) * (.75 + sin(ph * 2.0) * .12 * sa) + Vector3(0, .2 + abs(sin(ph)) * .08 * sa, 0)
-        bv = Vector3.ZERO
-        return
-    bv.y -= 22 * dt
+        if not is_instance_valid(own) or not is_instance_valid(own.n) or own.n.is_queued_for_deletion():
+            own = null
+        else:
+            var n: Node3D = own.n
+            lt = own.t
+            if own.t != off_team:
+                off_list = []
+            var ph: float = own.ph
+            var sa: float = own.sa
+            ball.position = n.position + Vector3(sin(n.rotation.y), 0, cos(n.rotation.y)) * (.75 + sin(ph * 2.0) * .12 * sa) + Vector3(0, .2 + abs(sin(ph)) * .08 * sa, 0)
+            bv = Vector3.ZERO
+            return
+
+    # Frame-rate independent ball motion: gravity, air resistance and rolling drag.
+    var was_airborne: bool = ball.position.y > .24
+    bv.y -= 22.0 * dt
     ball.position += bv * dt
-    if ball.position.y < .2:
+    if ball.position.y <= .2:
         ball.position.y = .2
-        bv.y = -bv.y * .55 if bv.y < -2 else 0.0
-    var f: float = 1.0 - dt * (.9 if ball.position.y < .22 else .15)
-    bv.x *= f
-    bv.z *= f
+        if bv.y < -1.2:
+            bv.y = -bv.y * .48
+        else:
+            bv.y = 0.0
+        var rolling_drag: float = exp(-2.1 * dt)
+        bv.x *= rolling_drag
+        bv.z *= rolling_drag
+    else:
+        var air_drag: float = exp(-.12 * dt)
+        bv.x *= air_drag
+        bv.z *= air_drag
+        bv.y *= exp(-.025 * dt)
+
+    # Prevent unstable velocities after frame spikes or unusually strong kicks.
+    var horizontal_speed := Vector2(bv.x, bv.z).length()
+    if horizontal_speed > 28.0:
+        var horizontal := Vector2(bv.x, bv.z).normalized() * 28.0
+        bv.x = horizontal.x
+        bv.z = horizontal.y
+    bv.y = clamp(bv.y, -24.0, 18.0)
+
     if abs(ball.position.z) > WD + .3:
         restart(Vector3(clamp(ball.position.x, -L + 1, L - 1), 0, sign(ball.position.z) * WD), 1 - lt, "رمية تماس")
         return
@@ -1190,18 +1213,25 @@ func ball_update(dt: float):
             else:
                 restart(Vector3(sx * (L - 5.5), 0, 0), dfn, "ضربة مرمى", true)
             return
-    ball.rotation.x += bv.z * dt * 3
-    ball.rotation.z -= bv.x * dt * 3
-    if cd <= 0:
+
+    ball.rotation.x += bv.z * dt * 3.0
+    ball.rotation.z -= bv.x * dt * 3.0
+
+    if cd <= 0.0:
         var sp := Vector2(bv.x, bv.z).length()
         for p in P:
+            if p == null or p.r <= 0 or not is_instance_valid(p.n) or p.n.is_queued_for_deletion():
+                continue
             var gk: bool = p.r == 0
             var pp: Vector3 = p.n.position
-            if Vector2(pp.x - ball.position.x, pp.z - ball.position.z).length() < (1.3 if gk else 1.0) and ball.position.y < (2.3 if gk else 1.1) and sp < (14.0 if gk else 17.0) and p.st <= 0:
+            var reach: float = 1.35 if gk else 1.0
+            var max_height: float = 2.35 if gk else 1.05
+            var control_speed: float = 18.0 if gk else 15.5
+            var distance: float = Vector2(pp.x - ball.position.x, pp.z - ball.position.z).length()
+            if distance < reach and ball.position.y < max_height and sp < control_speed and p.st <= 0.0:
                 own = p
                 check_off(p)
                 break
-
 func goal(t: int):
     sc[t] += 1
     big.text = "هدف!" if t == 0 else "هدف للخصم"
