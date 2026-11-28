@@ -787,6 +787,16 @@ func _input(e):
                     sprint = true
             get_viewport().set_input_as_handled()
             return
+        elif e.pressed and e.position.x < screen_size.x * .5 and jid == -1:
+            jid = e.index
+            jo = (e.position - ui_offset) / ui_factor
+            joy = Vector2.ZERO
+            joy_base.position = jo - Vector2(75, 75)
+            joy_knob.position = jo - Vector2(32, 32)
+            joy_base.visible = true
+            joy_knob.visible = true
+            get_viewport().set_input_as_handled()
+            return
         elif not e.pressed:
             if e.index == action_touch_id:
                 action_touch_id = -1
@@ -796,8 +806,15 @@ func _input(e):
             if e.index == jid:
                 jid = -1
                 joy = Vector2.ZERO
+                joy_base.visible = false
+                joy_knob.visible = false
+                get_viewport().set_input_as_handled()
+                return
     elif e is InputEventScreenDrag and e.index == jid:
-        joy = ((e.position - jo) / max(55.0, 70.0 * ui_factor)).limit_length(1.0)
+        var ui_pos: Vector2 = (e.position - ui_offset) / ui_factor
+        joy = ((ui_pos - jo) / 70.0).limit_length(1.0)
+        joy_knob.position = jo + joy * 48.0 - Vector2(32, 32)
+        get_viewport().set_input_as_handled()
 
 func _process(dt: float):
     if not playing:
