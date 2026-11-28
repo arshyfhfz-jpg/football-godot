@@ -70,7 +70,14 @@ jobs:
         run: godot --headless --editor --path . --quit
 
       - name: Run gameplay startup smoke test
-        run: godot --headless --path . --quit-after 3
+        shell: bash
+        run: |
+          set -o pipefail
+          godot --headless --path . --quit-after 3 2>&1 | tee /tmp/godot-smoke.log
+          if grep -E "SCRIPT ERROR:|Failed to load script" /tmp/godot-smoke.log; then
+            echo "Godot reported a script loading error; refusing to package this build."
+            exit 1
+          fi
 
       - name: Build APK
         run: |

@@ -5,6 +5,10 @@ const GW := 3.6
 const GH := 2.4
 var P: Array = []
 var ball: MeshInstance3D
+var ball_shadow: MeshInstance3D
+var radar_panel: Panel
+var radar_dots: Array = []
+var radar_ball_dot: ColorRect
 var bv := Vector3.ZERO
 var own = null
 var ctl = null
@@ -253,6 +257,20 @@ func _ready():
     sm.height = .6
     ball.mesh = sm
     add_child(ball)
+    ball_shadow = MeshInstance3D.new()
+    var shadow_mesh := CylinderMesh.new()
+    shadow_mesh.top_radius = .34
+    shadow_mesh.bottom_radius = .34
+    shadow_mesh.height = .012
+    ball_shadow.mesh = shadow_mesh
+    ball_shadow.position.y = .012
+    var shadow_material := StandardMaterial3D.new()
+    shadow_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    shadow_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+    shadow_material.albedo_color = Color(0.015, 0.025, 0.018, .24)
+    shadow_material.no_depth_test = false
+    ball_shadow.material_override = shadow_material
+    add_child(ball_shadow)
     build_teams()
     if mobile_build:
         # Disable shadow casting on every 3D instance for a clean, stable
@@ -289,6 +307,7 @@ func _ready():
     hud.visible = false
     ui.add_child(hud)
     build_touch_joystick()
+    build_match_radar()
     lab = mk_label(Vector2(0, 8), 40)
     big = mk_label(Vector2(0, 300), 90)
     shoot_button = mk_btn("تسديد", Vector2(1080, 520), 150, func(): w_shoot = true)
@@ -337,6 +356,85 @@ func _ready():
     get_viewport().size_changed.connect(apply_ui_layout)
     apply_ui_layout()
     reset()
+
+func build_match_radar():
+    radar_panel = Panel.new()
+    radar_panel.position = Vector2(18, 68)
+    radar_panel.size = Vector2(172, 104)
+    radar_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    var panel_style := StyleBoxFlat.new()
+    panel_style.bg_color = Color(.015, .07, .045, .78)
+    panel_style.border_color = Color(.75, .88, .78, .7)
+    panel_style.set_border_width_all(1)
+    panel_style.set_corner_radius_all(7)
+    radar_panel.add_theme_stylebox_override("panel", panel_style)
+    hud.add_child(radar_panel)
+    var pitch := ColorRect.new()
+    pitch.position = Vector2(8, 8)
+    pitch.size = Vector2(156, 88)
+    pitch.color = Color(.08, .30, .15, .88)
+    pitch.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    radar_panel.add_child(pitch)
+    var halfway := ColorRect.new()
+    halfway.position = Vector2(77, 0)
+    halfway.size = Vector2(1, 88)
+    halfway.color = Color(.78, .9, .8, .65)
+    pitch.add_child(halfway)
+    var center_ring := Panel.new()
+    center_ring.position = Vector2(65, 32)
+    center_ring.size = Vector2(26, 26)
+    center_ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    var ring_style := StyleBoxFlat.new()
+    ring_style.bg_color = Color(0, 0, 0, 0)
+    ring_style.border_color = Color(.78, .9, .8, .65)
+    ring_style.set_border_width_all(1)
+    ring_style.set_corner_radius_all(20)
+    center_ring.add_theme_stylebox_override("panel", ring_style)
+    pitch.add_child(center_ring)
+    for p in P:
+        var dot := ColorRect.new()
+        dot.size = Vector2(4, 4)
+        dot.color = Color("ffca28") if p.t == 0 else Color("ef5350")
+        dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        pitch.add_child(dot)
+        radar_dots.append(dot)
+    radar_ball_dot = ColorRect.new()
+    radar_ball_dot.size = Vector2(5, 5)
+    radar_ball_dot.color = Color.WHITE
+    radar_ball_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    pitch.add_child(radar_ball_dot)
+
+func update_match_radar():
+    if radar_panel == null:
+        return
+    var count: int = min(radar_dots.size(), P.size())
+    for i in count:
+        var p: Dictionary = P[i]
+        if not is_instance_valid(p.n):
+            radar_dots[i].visible = false
+            continue
+        var px: float = clamp((p.n.position.x + L) / (2.0 * L), 0.0, 1.0)
+        var pz: float = clamp((p.n.position.z + WD) / (2.0 * WD), 0.0, 1.0)
+        radar_dots[i].position = Vector2(8.0 + px * 140.0, 8.0 + pz * 72.0)
+        radar_dots[i].color = Color("ffca28") if p.t == 0 else Color("ef5350")
+        radar_dots[i].visible = true
+    for i in range(count, radar_dots.size()):
+        radar_dots[i].visible = false
+    if radar_ball_dot != null:
+        var bx: float = clamp((ball.position.x + L) / (2.0 * L), 0.0, 1.0)
+        var bz: float = clamp((ball.position.z + WD) / (2.0 * WD), 0.0, 1.0)
+        radar_ball_dot.position = Vector2(8.0 + bx * 140.0, 8.0 + bz * 72.0)
+
+func update_ball_shadow():
+    if ball_shadow == null or ball == null:
+        return
+    var height_ratio: float = clamp(ball.position.y / 8.0, 0.0, 1.0)
+    ball_shadow.position = Vector3(ball.position.x, .012, ball.position.z)
+    var shadow_scale: float = lerpf(1.0, .48, height_ratio)
+    ball_shadow.scale = Vector3(shadow_scale, 1.0, shadow_scale)
+    var shadow_material := ball_shadow.material_override as StandardMaterial3D
+    if shadow_material != null:
+        shadow_material.albedo_color = Color(.015, .025, .018, lerpf(.24, .07, height_ratio))
 
 func apply_ui_layout():
     if hud == null or menu == null or vignette == null:
@@ -585,7 +683,7 @@ func load_lib():
     if not ResourceLoader.exists(MODEL_DIR + "player.fbx"):
         return
     var nl := AnimationLibrary.new()
-    for nm in ["idle", "run", "kick", "slide", "stumble", "cheer"]:
+    for nm in ["idle", "run", "kick", "pass", "header", "volley", "dribble", "slide", "stumble", "cheer", "dive", "save"]:
         var path: String = MODEL_DIR + nm + ".fbx"
         if not ResourceLoader.exists(path):
             continue
@@ -616,7 +714,9 @@ func entry(n: Node3D, t: int, r: int) -> Dictionary:
     var X: Array = FORMS[form[t]].x
     var Z: Array = FORMS[form[t]].z
     return {"n": n, "t": t, "r": r, "v": Vector3.ZERO, "st": 0.0, "h": 0.0, "cdn": 0.0, "home": Vector3(dr * X[r], 0, Z[r]),
-        "ph": randf() * 6.0, "sa": 0.0, "ky": 0.0, "tk": 0.0, "yc": 0, "cur": ""}
+        "ph": randf() * 6.0, "sa": 0.0, "ky": 0.0, "tk": 0.0, "yc": 0, "cur": "",
+        "fall_dir": Vector3.ZERO, "slide_dir": Vector3.ZERO, "hit_cd": 0.0, "sv": 0.0, "sd": Vector3.ZERO,
+        "head_t": 0.0, "dribble_t": 0.0, "kick_t": 0.0, "kick_kind": "", "keeper_catch": false}
 
 func mk_model(t: int, r: int) -> bool:
     var packed: PackedScene = load(MODEL_DIR + "player.fbx") as PackedScene
@@ -670,22 +770,43 @@ func mk_model(t: int, r: int) -> bool:
     P.append(d)
     return true
 
+func ap_has_dive(p) -> bool:
+    return p.ap.has_animation("dive")
+
+func ap_has_save(p) -> bool:
+    return p.ap.has_animation("save")
+
 func model_anim(p, win: int, s: float):
+    var ap: AnimationPlayer = p.ap
     var want := "idle"
     var spd := 1.0
-    if p.tk > 0:
+    if p.sv > 0 and p.r == 0:
+        want = "dive" if ap_has_dive(p) else ("save" if ap_has_save(p) else "slide")
+    elif p.tk > 0:
         want = "slide"
     elif p.st > 0:
         want = "stumble"
+    elif p.head_t > 0.0:
+        want = "header" if ap.has_animation("header") else "kick"
+        spd = 1.7
+    elif p.kick_t > 0.0:
+        if p.kick_kind == "pass" and ap.has_animation("pass"):
+            want = "pass"
+        else:
+            want = "kick"
+        spd = 2.0
+    elif p.ky > 0:
+        want = "volley" if ap.has_animation("volley") else "kick"
+        spd = 2.2
     elif win == p.t:
         want = "cheer"
-    elif p.ky > 0:
-        want = "kick"
-        spd = 2.2
     elif s > .6:
         want = "run"
         spd = clamp(s / 5.0, .7, 1.5)
-    var ap: AnimationPlayer = p.ap
+    if want == "dive" and not ap.has_animation("dive"):
+        want = "slide" if ap.has_animation("slide") else "stumble"
+    if want == "save" and not ap.has_animation("save"):
+        want = "slide" if ap.has_animation("slide") else "stumble"
     if want == "cheer" and not ap.has_animation("cheer"):
         want = "idle"
     if not ap.has_animation(want):
@@ -701,11 +822,32 @@ func model_anim(p, win: int, s: float):
         var d: Vector3 = ball.position - p.n.position
         p.n.rotation.y = lerp_angle(p.n.rotation.y, atan2(d.x, d.z), .08)
 
+func add_procedural_face(head_root: Node3D, skin: Material, hair_color: Color):
+    # Face points toward local +Z; all details are low-poly primitives.
+    var white := mat(Color("fff8e7"), .45)
+    var dark := mat(Color("17120f"), .55)
+    var hair := mat(hair_color, .9)
+    for side in [-1.0, 1.0]:
+        part(head_root, sph(.043), Vector3(side * .19, 0.0, .015), skin)
+        part(head_root, sph(.028), Vector3(side * .078, .045, .169), white)
+        part(head_root, sph(.014), Vector3(side * .078, .045, .194), dark)
+        var brow := part(head_root, bx(.075, .018, .018), Vector3(side * .078, .095, .17), hair)
+        brow.rotation.z = side * -.12
+    part(head_root, sph(.027), Vector3(0, -.015, .205), skin)
+    part(head_root, bx(.075, .012, .012), Vector3(0, -.075, .184), dark)
+    # A small hairline and side locks make the generated faces less uniform.
+    var hair_cap: MeshInstance3D = part(head_root, sph(.145), Vector3(0, .155, -.005), hair)
+    hair_cap.scale = Vector3(1.0, .48, .9)
+    for side in [-1.0, 1.0]:
+        part(head_root, sph(.055), Vector3(side * .16, .075, .035), hair)
+
 func mk_player(t: int, r: int):
     if lib != null and mk_model(t, r):
         return
     var n := Node3D.new()
-    n.scale = Vector3.ONE * .95
+    var height_factor: float = randf_range(.92, 1.08) if r > 0 else randf_range(.98, 1.04)
+    var build_factor: float = randf_range(.92, 1.10)
+    n.scale = Vector3(.95 * build_factor, .95 * height_factor, .95 * build_factor)
     add_child(n)
     var shirt: Color = kit[t][0]
     var shorts: Color = kit[t][1]
@@ -726,27 +868,37 @@ func mk_player(t: int, r: int):
         part(h, cyl(.105, .085, .46), Vector3(0, -.22, 0), mo)
         var kn := pivot(h, Vector3(0, -.45, 0))
         part(kn, cyl(.075, .06, .44), Vector3(0, -.22, 0), ms)
-        part(kn, bx(.11, .08, .27), Vector3(0, -.43, .06), mb)
-        legs.append([h, kn])
+        var ankle := pivot(kn, Vector3(0, -.43, .02))
+        part(ankle, bx(.115, .085, .29), Vector3(0, 0, .07), mb)
+        part(ankle, sph(.055), Vector3(0, .005, .19), mb)
+        legs.append([h, kn, ankle])
         var a := pivot(b, Vector3(sg * .32, .64, 0))
         part(a, cyl(.08, .065, .27), Vector3(0, -.13, 0), ms)
         var e := pivot(a, Vector3(0, -.27, 0))
         part(e, cyl(.055, .045, .27), Vector3(0, -.13, 0), mk)
         part(e, sph(.055), Vector3(0, -.29, 0), mk)
-        arms.append([a, e])
+        var hand := pivot(e, Vector3(0, -.29, 0))
+        part(hand, sph(.065), Vector3(0, -.035, .015), mk)
+        for finger in range(4):
+            part(hand, cyl(.014, .012, .075), Vector3((finger - 1.5) * .025, -.085, .035), mk)
+        arms.append([a, e, hand])
         part(b, sph(.022), Vector3(sg * .07, .95, .185), mb)
     var sh := part(b, cyl(.25, .27, .26), Vector3(0, .08, 0), mo)
     sh.scale.z = .72
     var tor := part(b, cyl(.27, .22, .54), Vector3(0, .46, 0), ms)
     tor.scale.z = .62
-    part(b, cyl(.06, .07, .1), Vector3(0, .78, 0), mk)
-    var hd := part(b, sph(.2), Vector3(0, .92, 0), mk)
+    var neck := pivot(b, Vector3(0, .78, 0))
+    part(neck, cyl(.06, .07, .1), Vector3(0, .02, 0), mk)
+    var head_root := pivot(neck, Vector3(0, .14, 0))
+    var hd := part(head_root, sph(.2), Vector3(0, 0, 0), mk)
     hd.scale.y = 1.08
     var hm := SphereMesh.new()
     hm.radius = .205
     hm.height = .205
     hm.is_hemisphere = true
-    part(b, hm, Vector3(0, .93, -.015), mat(hairs[randi() % 5], .9))
+    var hair_color: Color = hairs[randi() % 5]
+    part(head_root, hm, Vector3(0, .01, -.015), mat(hair_color, .9))
+    add_procedural_face(head_root, mk, hair_color)
     var lb := Label3D.new()
     lb.text = str([1, 2, 4, 5, 3, 7, 8, 6, 11, 9, 10][r])
     lb.font_size = 96
@@ -759,9 +911,10 @@ func mk_player(t: int, r: int):
     var X: Array = FORMS[form[t]].x
     var Z: Array = FORMS[form[t]].z
     P.append({"n": n, "t": t, "r": r, "v": Vector3.ZERO, "st": 0.0, "h": 0.0, "cdn": 0.0, "home": Vector3(dr * X[r], 0, Z[r]),
-        "b": b, "hl": legs[0][0], "kl": legs[0][1], "hr": legs[1][0], "kr": legs[1][1],
-        "al": arms[0][0], "el": arms[0][1], "ar": arms[1][0], "er": arms[1][1],
-        "ph": randf() * 6.0, "sa": 0.0, "ky": 0.0, "tk": 0.0, "yc": 0})
+        "b": b, "head": head_root, "hl": legs[0][0], "kl": legs[0][1], "fl": legs[0][2], "hr": legs[1][0], "kr": legs[1][1], "fr": legs[1][2],
+        "al": arms[0][0], "el": arms[0][1], "wl": arms[0][2], "ar": arms[1][0], "er": arms[1][1], "wr": arms[1][2],
+        "ph": randf() * 6.0, "sa": 0.0, "ky": 0.0, "tk": 0.0, "yc": 0,
+        "fall_dir": Vector3.ZERO, "slide_dir": Vector3.ZERO, "hit_cd": 0.0, "sv": 0.0, "sd": Vector3.ZERO})
 
 func animate(dt: float):
     var t := Time.get_ticks_msec() * .001
@@ -774,39 +927,109 @@ func animate(dt: float):
         p.sa += (min(1.0, s / 6.0) - p.sa) * min(1.0, dt * 8)
         p.ph += s * dt * 1.7
         p.ky = max(0.0, p.ky - dt)
-        p.tk = max(0.0, p.tk - dt)
+        p.sv = maxf(0.0, p.sv - dt)
+        p.head_t = maxf(0.0, p.head_t - dt)
+        p.kick_t = maxf(0.0, p.kick_t - dt)
+        p.dribble_t = lerpf(p.dribble_t, 1.0 if own == p and s > .5 else 0.0, minf(1.0, dt * 7.0))
+        if p.has("keeper_catch") and own != p:
+            p.keeper_catch = false
         if p.has("ap"):
             model_anim(p, win, s)
             n.position.y = 0
             continue
         var w: float = sin(p.ph) * .9 * p.sa
         var b: Node3D = p.b
+        p.fl.rotation.x = 0.0
+        p.fr.rotation.x = 0.0
+        p.wl.rotation.x = 0.0
+        p.wr.rotation.x = 0.0
+        p.head.rotation.x = 0.0
+        p.head.rotation.z = 0.0
         var y := 0.0
         p.al.rotation.z = 0
         p.ar.rotation.z = 0
-        if p.tk > 0:
-            b.rotation.x = -1.2
-            b.position.y = .34
+        if p.sv > 0 and p.r == 0:
+            var save_blend: float = clamp(p.sv / .65, 0.0, 1.0)
+            var save_side: float = clamp(p.sd.x, -1.0, 1.0)
+            b.rotation.x = -.35 - save_blend * .35
+            b.rotation.z = -save_side * .85 * save_blend
+            b.position.y = .82 + .16 * save_blend
+            p.al.rotation.x = -1.8 * save_blend
+            p.ar.rotation.x = -1.8 * save_blend
+            p.al.rotation.z = -.85 - save_side * .45
+            p.ar.rotation.z = .85 - save_side * .45
+            p.el.rotation.x = -.65
+            p.er.rotation.x = -.65
+            p.wl.rotation.x = -.2
+            p.wr.rotation.x = -.2
+            p.fl.rotation.x = .25
+            p.fr.rotation.x = .25
+            p.hl.rotation.x = -.35 * save_blend
+            p.hr.rotation.x = -.35 * save_blend
+            p.kl.rotation.x = .25 * save_blend
+            p.kr.rotation.x = .25 * save_blend
+        elif p.tk > 0:
+            b.rotation.x = -.65 if p.r == 0 else -1.2
+            b.rotation.y = 0.0
+            b.rotation.z = clamp((ball.position.x - n.position.x) * .16, -.72, .72) if p.r == 0 else 0.0
+            b.position.y = .22 if p.r == 0 else .34
             p.hl.rotation.x = -.15
             p.hr.rotation.x = -.15
             p.kl.rotation.x = 0
             p.kr.rotation.x = 0
-            p.al.rotation.x = 1.6
-            p.ar.rotation.x = 1.6
+            p.al.rotation.x = 1.15 if p.r == 0 else 1.6
+            p.ar.rotation.x = 1.15 if p.r == 0 else 1.6
+            p.al.rotation.z = -.7 if p.r == 0 else 0.0
+            p.ar.rotation.z = .7 if p.r == 0 else 0.0
             p.el.rotation.x = 0
             p.er.rotation.x = 0
+            p.wl.rotation.x = -.15
+            p.wr.rotation.x = -.15
+            p.fl.rotation.x = -.35
+            p.fr.rotation.x = -.35
+        elif p.kick_t > 0.0:
+            var kick_duration: float = .42 if p.kick_kind == "shot" else .34
+            var kick_phase: float = 1.0 - p.kick_t / kick_duration
+            var swing: float = sin(clamp(kick_phase * PI, 0.0, PI))
+            b.rotation.x = -.10 - .12 * swing
+            b.rotation.z = -.08 * swing
+            b.position.y = .95
+            p.hl.rotation.x = -.18 - .12 * swing
+            p.hr.rotation.x = .22 + .10 * swing
+            p.kl.rotation.x = -.10
+            p.kr.rotation.x = -.05 - (1.05 if p.kick_kind == "shot" else .62) * swing
+            p.al.rotation.x = -.55 - .35 * swing
+            p.ar.rotation.x = .65 + .25 * swing
+            p.el.rotation.x = -.35
+            p.er.rotation.x = -.35
+            p.fl.rotation.x = .25 + .65 * swing
+            p.fr.rotation.x = -.12
+            p.head.rotation.x = -.08 * swing
         elif p.st > 0:
-            b.rotation.x = .45
-            b.position.y = .93
-            p.hl.rotation.x = .3
-            p.hr.rotation.x = -.3
-            p.kl.rotation.x = .5
-            p.kr.rotation.x = .5
-            p.al.rotation.x = -.8
-            p.ar.rotation.x = -.8
-            p.el.rotation.x = -1.0
-            p.er.rotation.x = -1.0
+            var fall_progress: float = clamp((1.05 - p.st) / 1.05, 0.0, 1.0)
+            var recover: float = smoothstep(.68, 1.0, fall_progress)
+            var down: float = 1.0 - recover
+            var fall_side: float = clamp(p.fall_dir.x, -1.0, 1.0)
+            b.rotation.x = lerp(.48, 0.0, recover)
+            b.rotation.z = fall_side * .95 * down
+            b.position.y = lerp(.50, .95, recover)
+            p.hl.rotation.x = lerp(.65, 0.0, recover)
+            p.hr.rotation.x = lerp(-.55, 0.0, recover)
+            p.kl.rotation.x = lerp(.95, 0.0, recover)
+            p.kr.rotation.x = lerp(.65, 0.0, recover)
+            p.al.rotation.x = lerp(-1.25, -.15, recover)
+            p.ar.rotation.x = lerp(-1.25, -.15, recover)
+            p.al.rotation.z = lerp(-.95 * fall_side, 0.0, recover)
+            p.ar.rotation.z = lerp(.95 * fall_side, 0.0, recover)
+            p.el.rotation.x = lerp(-1.1, -.35, recover)
+            p.er.rotation.x = lerp(-1.1, -.35, recover)
+            p.wl.rotation.x = lerp(-.5, 0.0, recover)
+            p.wr.rotation.x = lerp(-.5, 0.0, recover)
+            p.fl.rotation.x = lerp(.4, 0.0, recover)
+            p.fr.rotation.x = lerp(.4, 0.0, recover)
+            p.head.rotation.z = fall_side * .2 * down
         else:
+            b.rotation.z = 0.0
             var ky: float = clamp((p.ky - .1) / .25, 0.0, 1.0)
             b.rotation.x = .14 * p.sa
             b.position.y = .95 + abs(cos(p.ph)) * .04 * p.sa
@@ -818,9 +1041,40 @@ func animate(dt: float):
             p.ar.rotation.x = w * .9
             p.el.rotation.x = -.45 * (.4 + p.sa)
             p.er.rotation.x = -.45 * (.4 + p.sa)
+            p.wl.rotation.x = -.12
+            p.wr.rotation.x = -.12
+            p.fl.rotation.x = maxf(0.0, w) * .35
+            p.fr.rotation.x = maxf(0.0, -w) * .35
+            p.head.rotation.x = clamp(-ball.position.y * .035, -.22, .08)
+            p.head.rotation.y = clamp((ball.position.x - n.position.x) * .025, -.25, .25)
+            if p.head_t > 0.0:
+                var header_blend: float = clamp(p.head_t / .4, 0.0, 1.0)
+                p.head.rotation.x = -.32 * header_blend
+                p.b.rotation.x = -.12 * header_blend
+                p.al.rotation.x = -.65 * header_blend
+                p.ar.rotation.x = -.65 * header_blend
+            if p.dribble_t > .05:
+                var dribble_phase: float = sin(p.ph * 2.8)
+                p.b.rotation.z += .08 * dribble_phase * p.dribble_t
+                p.fl.rotation.x += maxf(0.0, dribble_phase) * .45 * p.dribble_t
+                p.fr.rotation.x += maxf(0.0, -dribble_phase) * .45 * p.dribble_t
+                p.wl.rotation.z = -.12 * p.dribble_t
+                p.wr.rotation.z = .12 * p.dribble_t
+            if p.has("keeper_catch") and p.keeper_catch and own == p:
+                p.al.rotation.x = -1.2
+                p.ar.rotation.x = -1.2
+                p.el.rotation.x = -1.0
+                p.er.rotation.x = -1.0
+                p.wl.rotation.x = -.65
+                p.wr.rotation.x = -.65
+                p.head.rotation.x = -.12
             if p.r == 0 and own != p and n.position.distance_to(ball.position) < 9:
-                p.al.rotation.z = 1.1
-                p.ar.rotation.z = -1.1
+                var dive_side: float = clamp(ball.position.x - n.position.x, -1.0, 1.0)
+                p.al.rotation.z = 1.1 - dive_side * .35
+                p.ar.rotation.z = -1.1 - dive_side * .35
+                p.al.rotation.x = -1.0
+                p.ar.rotation.x = -1.0
+                b.rotation.z = -dive_side * .12
             if win == p.t:
                 p.al.rotation.x = -3.0
                 p.ar.rotation.x = -3.0
@@ -841,6 +1095,8 @@ func reset():
         p.h = 0.0
         p.cdn = 0.0
         p.ky = 0.0
+        p.kick_t = 0.0
+        p.kick_kind = ""
         p.tk = 0.0
         p.sa = 0.0
         p.n.rotation.y = PI / 2 if p.t == 0 else -PI / 2
@@ -1085,6 +1341,8 @@ func _process(dt: float):
     move(dt)
     animate(dt)
     ball_update(dt)
+    update_ball_shadow()
+    update_match_radar()
     rec_frame()
     cam_follow(dt)
     if match_mode == 2:
@@ -1115,7 +1373,9 @@ func ctl_update(dt: float):
     else:
         stam = min(1.0, stam + .12 * dt)
     pb.value = stam
-    ctl.v = Vector3(i.x, 0, i.y) * spd
+    var desired_control_velocity: Vector3 = Vector3(i.x, 0, i.y) * spd
+    var control_acceleration: float = 38.0 if i.length() > .08 else 52.0
+    ctl.v = ctl.v.move_toward(desired_control_velocity, control_acceleration * dt)
     var can: bool = own == ctl or (own == null and ctl.n.position.distance_to(ball.position) < 1.3 and ball.position.y < 1.0)
     if (w_shoot or Input.is_action_just_pressed("ui_accept")) and can:
         var attack_x := 1.0 if ctl.t == 0 else -1.0
@@ -1127,7 +1387,9 @@ func ctl_update(dt: float):
         var m = mate(ctl)
         if m != null:
             var dd: float = ctl.n.position.distance_to(m.n.position)
-            kick(m.n.position - ctl.n.position, clamp(dd * 1.3 + 7, 9, 19), 0.0, true)
+            var pass_lead_time: float = clamp(dd / 15.0, .12, .48)
+            var pass_target: Vector3 = m.n.position + m.v * pass_lead_time
+            kick(pass_target - ctl.n.position, clamp(dd * 1.3 + 7, 9, 19), 0.0, true)
             ctl = m
             swt = .5
     if w_tkl and own != null and own.t == 1 and ctl.n.position.distance_to(own.n.position) < 2.2:
@@ -1144,10 +1406,16 @@ func ctl_update(dt: float):
 
 func kick(dir: Vector3, sp: float, up: float, is_pass := false):
     dir.y = 0
-    if own != null:
-        own.ky = .35
+    var kicker = own
+    if kicker != null and is_instance_valid(kicker.n):
+        kicker.ky = .35
+        kicker.kick_t = .42 if not is_pass else .34
+        kicker.kick_kind = "pass" if is_pass else "shot"
+        var face_dir: Vector3 = dir.normalized()
+        if face_dir.length_squared() > .001:
+            kicker.n.rotation.y = atan2(face_dir.x, face_dir.z)
         if is_pass:
-            mark_off(own)
+            mark_off(kicker)
     if dir.length_squared() < 0.001:
         dir = Vector3(1, 0, 0) if lt == 0 else Vector3(-1, 0, 0)
     bv = dir.normalized() * sp + Vector3(0, up, 0)
@@ -1220,7 +1488,8 @@ func ai(p, dt: float):
             if p.h > 1.0:
                 var keeper_outlet = mate(p)
                 if keeper_outlet != null:
-                    kick(keeper_outlet.n.position - pos, 14.0, 2.0, true)
+                    var outlet_lead: float = clamp(pos.distance_to(keeper_outlet.n.position) / 18.0, .12, .4)
+                    kick((keeper_outlet.n.position + keeper_outlet.v * outlet_lead) - pos, 14.0, 2.0, true)
                 else:
                     own = null
                     bv = Vector3(dr * 8.0, 2.0, 0)
@@ -1247,7 +1516,9 @@ func ai(p, dt: float):
                     kick(Vector3(dr * L - pos.x, 0, aim_z - pos.z), 17.0 if goal_distance < 10.0 else 15.5, randf_range(1.0, 2.6))
                 elif receiver != null and (pressure < 3.2 or goal_distance > 13.0):
                     var pass_distance: float = pos.distance_to(receiver.n.position)
-                    kick(receiver.n.position - pos, clamp(pass_distance * 1.15 + 6.0, 10.0, 18.0), 0.0, true)
+                    var lead_time: float = clamp(pass_distance / 17.0, .12, .48)
+                    var receiver_target: Vector3 = receiver.n.position + receiver.v * lead_time
+                    kick(receiver_target - pos, clamp(pass_distance * 1.15 + 6.0, 10.0, 18.0), 0.0, true)
                 else:
                     # Carry into open space rather than firing a low-quality random pass.
                     var lane_z: float = clamp(pos.z * .35 + randf_range(-1.2, 1.2), -WD + 4.0, WD - 4.0)
@@ -1281,25 +1552,53 @@ func ai(p, dt: float):
 
 func move(dt: float):
     for p in P:
+        p.hit_cd = maxf(0.0, p.hit_cd - dt)
         if p.tk > 0:
-            p.v = Vector3(sin(p.n.rotation.y), 0, cos(p.n.rotation.y)) * 6.0
+            var slide_factor: float = clamp(p.tk / .55, 0.0, 1.0)
+            p.v = p.slide_dir * (6.0 * slide_factor)
+            p.tk = maxf(0.0, p.tk - dt)
         elif p.st > 0:
-            p.st -= dt
+            p.st = maxf(0.0, p.st - dt)
             p.v = Vector3.ZERO
         var n: Node3D = p.n
+        # Goalkeeper positioning: anticipate the ball crossing the goal plane,
+        # but keep the keeper inside a compact, mobile-friendly goal area.
+        if p.r == 0 and own != p and p.st <= 0.0 and p.sv <= 0.0:
+            var goal_x: float = -L if p.t == 0 else L
+            var toward_goal: bool = (p.t == 0 and bv.x < -0.5) or (p.t == 1 and bv.x > 0.5)
+            if toward_goal and absf(ball.position.x - goal_x) < 24.0:
+                var time_to_line: float = clamp((goal_x - ball.position.x) / bv.x, 0.0, 1.25)
+                var predicted_z: float = clamp(ball.position.z + bv.z * time_to_line, -GW * .82, GW * .82)
+                var keeper_home_x: float = goal_x + (1.25 if p.t == 0 else -1.25)
+                n.position.x = move_toward(n.position.x, keeper_home_x, dt * 2.8)
+                n.position.z = move_toward(n.position.z, predicted_z, dt * 5.0)
         n.position += p.v * dt
         n.position.x = clamp(n.position.x, -L + .5, L - .5)
         n.position.z = clamp(n.position.z, -WD + .5, WD - .5)
-        if p.v.length() > .6:
+        if p.v.length() > .6 and p.st <= 0.0:
             n.rotation.y = lerp_angle(n.rotation.y, atan2(p.v.x, p.v.z), min(1.0, dt * 12))
+    # Resolve player-player contact and trigger a short physical reaction only
+    # for meaningful relative motion, not for players standing shoulder-to-shoulder.
     for i in P.size():
         for j in range(i + 1, P.size()):
-            var a: Node3D = P[i].n
-            var c: Node3D = P[j].n
+            var pa: Dictionary = P[i]
+            var pc: Dictionary = P[j]
+            var a: Node3D = pa.n
+            var c: Node3D = pc.n
             var dv := Vector3(c.position.x - a.position.x, 0, c.position.z - a.position.z)
             var dl := dv.length()
-            if dl < .9 and dl > .001:
-                var o := dv / dl * (.9 - dl) * .5
+            if dl < .78 and dl > .001:
+                var relative_speed: float = (pa.v - pc.v).length()
+                if relative_speed > 4.2 and (pa.hit_cd <= 0.0 or pc.hit_cd <= 0.0):
+                    var normal: Vector3 = dv / dl
+                    var victim: Dictionary = pa if pa.v.length() < pc.v.length() else pc
+                    victim.st = maxf(victim.st, .72)
+                    victim.fall_dir = -normal if victim == pa else normal
+                    victim.hit_cd = 1.0
+                    pa.hit_cd = maxf(pa.hit_cd, .65)
+                    pc.hit_cd = maxf(pc.hit_cd, .65)
+                    victim.v = Vector3.ZERO
+                var o := dv / dl * (.78 - dl) * .5
                 a.position -= o
                 c.position += o
 
@@ -1334,11 +1633,18 @@ func check_off(p):
 func tackle(a, v):
     var fa := Vector3(sin(a.n.rotation.y), 0, cos(a.n.rotation.y))
     var fv := Vector3(sin(v.n.rotation.y), 0, cos(v.n.rotation.y))
-    if randf() < (.55 if fa.dot(fv) > .4 else .12):
+    var closing_speed: float = maxf(0.0, (a.v - v.v).length())
+    var behind: bool = fa.dot(fv) > .4
+    var foul_chance: float = (.48 if behind else .10) + clamp((closing_speed - 5.0) * .025, 0.0, .22)
+    if randf() < foul_chance:
         foul(a, v)
     else:
-        v.st = .9
-        a.tk = .35
+        v.st = 1.05
+        v.fall_dir = (v.n.position - a.n.position).normalized()
+        v.hit_cd = 1.1
+        a.tk = .55
+        a.slide_dir = fa
+        a.hit_cd = .9
         own = a
         cd = .3
 
@@ -1358,7 +1664,11 @@ func foul(a, v):
     card.color = Color.RED if red else Color.YELLOW
     card.visible = yel or red
     card_t = 2.2
-    v.st = 1.2
+    v.st = 1.25
+    v.fall_dir = (v.n.position - a.n.position).normalized()
+    v.hit_cd = 1.2
+    a.tk = .28
+    a.slide_dir = Vector3(sin(a.n.rotation.y), 0, cos(a.n.rotation.y))
     var pos: Vector3 = v.n.position
     pos = Vector3(clamp(pos.x, -L + 1, L - 1), 0, clamp(pos.z, -WD + 1, WD - 1))
     own = null
@@ -1455,7 +1765,9 @@ func ball_update(dt: float):
                 off_list = []
             var ph: float = own.ph
             var sa: float = own.sa
-            ball.position = n.position + Vector3(sin(n.rotation.y), 0, cos(n.rotation.y)) * (.75 + sin(ph * 2.0) * .12 * sa) + Vector3(0, .2 + abs(sin(ph)) * .08 * sa, 0)
+            var carry_height: float = 1.0 if own.r == 0 and own.has("keeper_catch") and own.keeper_catch else .2 + abs(sin(ph)) * .08 * sa
+            var carry_distance: float = .48 if own.r == 0 and own.has("keeper_catch") and own.keeper_catch else (.75 + sin(ph * 2.0) * .12 * sa)
+            ball.position = n.position + Vector3(sin(n.rotation.y), 0, cos(n.rotation.y)) * carry_distance + Vector3(0, carry_height, 0)
             bv = Vector3.ZERO
             return
 
@@ -1517,8 +1829,41 @@ func ball_update(dt: float):
             var max_height: float = 2.35 if gk else 1.05
             var control_speed: float = 18.0 if gk else 15.5
             var distance: float = Vector2(pp.x - ball.position.x, pp.z - ball.position.z).length()
+            var keeper_goal_x: float = -L if p.t == 0 else L
+            # Aerial contact uses the head joint and redirects the ball forward.
+            if not gk and distance < 1.05 and ball.position.y >= 1.25 and ball.position.y <= 2.35 and sp > 2.0 and p.st <= 0.0:
+                p.head_t = .4
+                var attack_dir: float = 1.0 if p.t == 0 else -1.0
+                var header_dir := Vector3(attack_dir, .12, clamp(-ball.position.z * .035, -.35, .35)).normalized()
+                bv = header_dir * clamp(sp * .82, 4.0, 11.0) + Vector3(0, 1.0, 0)
+                own = null
+                cd = .28
+                break
+            if not gk and distance < .9 and ball.position.y >= .48 and ball.position.y < 1.25 and sp > 3.5 and p.st <= 0.0:
+                p.ky = .34
+                var attack_dir: float = 1.0 if p.t == 0 else -1.0
+                var volley_dir := Vector3(attack_dir, .28, clamp(-ball.position.z * .025, -.3, .3)).normalized()
+                bv = volley_dir * clamp(sp * .75, 5.0, 10.5) + Vector3(0, 1.2, 0)
+                own = null
+                cd = .32
+                break
+            var in_keeper_area: bool = absf(ball.position.x - keeper_goal_x) < 18.0 and abs(ball.position.z) < 13.0
+            if gk and in_keeper_area and distance < 1.85 and ball.position.y < 2.8 and sp >= 8.0 and p.sv <= 0.0 and p.st <= 0.0:
+                var save_side: Vector3 = Vector3(ball.position.x - pp.x, 0, ball.position.z - pp.z).normalized()
+                p.sv = .65
+                p.sd = save_side
+                p.hit_cd = .7
+                var push_dir: Vector3 = Vector3(save_side.x, .28, save_side.z).normalized()
+                bv = push_dir * clamp(sp * .62, 5.5, 13.0)
+                ball.position += push_dir * .35
+                own = null
+                cd = .42
+                break
             if distance < reach and ball.position.y < max_height and sp < control_speed and p.st <= 0.0:
                 own = p
+                if gk and in_keeper_area and ball.position.y < 2.1:
+                    p.keeper_catch = true
+                    p.sv = .35
                 check_off(p)
                 break
 func goal(t: int):
@@ -1533,23 +1878,27 @@ func goal(t: int):
 
 func cam_follow(dt: float):
     var cel: bool = pause > 0 and not ft
-    var cx: float = clamp(ball.position.x * .8, -22.0, 22.0)
+    var lead_time: float = .28 if not cel else .08
+    var predicted_ball: Vector3 = ball.position + bv * lead_time
+    var cx: float = clamp(lerp(ball.position.x, predicted_ball.x, .35) * .8, -22.0, 22.0)
     var heights := [22.0, 16.0, 27.0]
     var distances := [32.0, 25.0, 39.0]
     var fovs := [42.0, 38.0, 48.0]
-    var zoom := [1.12, 1.0, 0.88][sel[8]]
+    var zoom: float = [1.12, 1.0, 0.88][sel[8]]
     var target_fov: float = fovs[sel[7]]
     cam.fov = lerp(cam.fov, target_fov - (5.0 if cel else 0.0), min(1.0, dt * 3))
     var tp := Vector3(cx, heights[sel[7]] * zoom, distances[sel[7]] * zoom)
     if cel:
         tp = Vector3(ball.position.x * .6, 9.0 * zoom, 26.0 * zoom)
-    cam.position = cam.position.lerp(tp, min(1.0, dt * 3.5))
+    var camera_smooth: float = 1.0 - exp(-dt * 3.2)
+    cam.position = cam.position.lerp(tp, camera_smooth)
     if cel and pause > 1.6:
         cam.position += Vector3(randf() - .5, randf() - .5, 0) * .25
     if cel:
         cam.look_at(Vector3(ball.position.x * .6, 1.5, 0))
     else:
-        cam.look_at(Vector3(cam.position.x, 0, 2))
+        var look_target := Vector3(lerp(cam.position.x, predicted_ball.x, .22), clamp(predicted_ball.y * .18, .0, 1.2), lerp(2.0, predicted_ball.z, .18))
+        cam.look_at(look_target)
 
 func build_teams():
     for p in P:
@@ -1723,7 +2072,7 @@ func apply_camera_profile():
     var heights := [22.0, 16.0, 27.0]
     var distances := [32.0, 25.0, 39.0]
     var fovs := [42.0, 38.0, 48.0]
-    var zoom := [1.12, 1.0, 0.88][sel[8]]
+    var zoom: float = [1.12, 1.0, 0.88][sel[8]]
     cam.fov = fovs[sel[7]]
     cam.position = Vector3(0, heights[sel[7]] * zoom, distances[sel[7]] * zoom)
 
