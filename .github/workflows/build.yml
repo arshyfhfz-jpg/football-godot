@@ -69,6 +69,9 @@ jobs:
       - name: Import project
         run: godot --headless --editor --path . --quit
 
+      - name: Run gameplay startup smoke test
+        run: godot --headless --path . --quit-after 3
+
       - name: Build APK
         run: |
           mkdir -p build
