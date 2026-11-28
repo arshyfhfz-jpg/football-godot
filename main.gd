@@ -966,7 +966,7 @@ func build_teams():
     var ca := Color(A.a)
     var cb := Color(B.a)
     var cs := Color(B.b)
-   if ca.is_equal_approx(cb):
+    if Vector3(ca.r, ca.g, ca.b).distance_to(Vector3(cb.r, cb.g, cb.b)) < 0.6:
         cb = Color(B.b)
         cs = Color(B.a)
     kit = [[ca, Color(A.b), Color(A.gk)], [cb, cs, Color(B.gk)]]
