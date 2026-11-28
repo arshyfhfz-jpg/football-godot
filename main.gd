@@ -318,8 +318,12 @@ func load_lib():
                     nl.add_animation(nm, a)
                     break
         inst.free()
-    if nl.get_animation_list().size() > 0:
+    # A usable player model must have an idle pose; otherwise use the
+    # procedural player so an incomplete FBX set cannot freeze the team.
+    if nl.has_animation("idle"):
         lib = nl
+    else:
+        push_warning("ملف الحركة idle.fbx غير صالح أو لا يحتوي حركة idle؛ سيتم استخدام الشخصيات البديلة")
 
 func entry(n: Node3D, t: int, r: int) -> Dictionary:
     var dr := 1.0 if t == 0 else -1.0
@@ -567,9 +571,13 @@ func reset():
                 k = p
                 break
     swt = 0.0
+    cd = 0.3
     card.visible = false
+    card_t = 0.0
+    msg_t = 0.0
     off_list = []
     off_t = 0.0
+    off_team = 0
     rec.clear()
     replaying = false
     rp_f = 0.0
@@ -750,9 +758,10 @@ func ctl_update(dt: float):
     ctl.v = Vector3(i.x, 0, i.y) * spd
     var can: bool = own == ctl or (own == null and ctl.n.position.distance_to(ball.position) < 1.3 and ball.position.y < 1.0)
     if (w_shoot or Input.is_action_just_pressed("ui_accept")) and can:
-        var dir: Vector3 = Vector3(i.x, 0, i.y) if i.length() > .3 else Vector3(1, 0, -ctl.n.position.z * .05)
+        var attack_x := 1.0 if ctl.t == 0 else -1.0
+        var dir: Vector3 = Vector3(i.x, 0, i.y) if i.length() > .3 else Vector3(attack_x, 0, -ctl.n.position.z * .05)
         if dir.length_squared() < 0.001:
-            dir = Vector3(1, 0, 0) if ctl.t == 0 else Vector3(-1, 0, 0)
+            dir = Vector3(attack_x, 0, 0)
         kick(dir, 18.0, 4.0)
     if w_pass and can:
         var m = mate(ctl)
@@ -974,7 +983,7 @@ func restart(pos: Vector3, team: int, txt: String, gk := false):
     var best = null
     var bd := 1e9
     for p in P:
-        if p.t == team and ((gk and p.r == 0) or (not gk and p.r > 0)):
+        if p.t == team and is_instance_valid(p.n) and not p.n.is_queued_for_deletion() and ((gk and p.r == 0) or (not gk and p.r > 0)):
             var d: float = p.n.position.distance_to(pos)
             if d < bd:
                 bd = d
