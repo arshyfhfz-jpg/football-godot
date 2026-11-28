@@ -585,7 +585,7 @@ func load_lib():
     if not ResourceLoader.exists(MODEL_DIR + "player.fbx"):
         return
     var nl := AnimationLibrary.new()
-    for nm in ["idle", "run", "kick", "slide", "stumble", "cheer"]:
+    for nm in ["idle", "run", "kick", "slide", "stumble", "cheer", "dive", "save"]:
         var path: String = MODEL_DIR + nm + ".fbx"
         if not ResourceLoader.exists(path):
             continue
@@ -671,10 +671,18 @@ func mk_model(t: int, r: int) -> bool:
     P.append(d)
     return true
 
+func ap_has_dive(p) -> bool:
+    return p.ap.has_animation("dive")
+
+func ap_has_save(p) -> bool:
+    return p.ap.has_animation("save")
+
 func model_anim(p, win: int, s: float):
     var want := "idle"
     var spd := 1.0
-    if p.tk > 0:
+    if p.sv > 0 and p.r == 0:
+        want = "dive" if ap_has_dive(p) else ("save" if ap_has_save(p) else "slide")
+    elif p.tk > 0:
         want = "slide"
     elif p.st > 0:
         want = "stumble"
@@ -687,6 +695,10 @@ func model_anim(p, win: int, s: float):
         want = "run"
         spd = clamp(s / 5.0, .7, 1.5)
     var ap: AnimationPlayer = p.ap
+    if want == "dive" and not ap.has_animation("dive"):
+        want = "slide" if ap.has_animation("slide") else "stumble"
+    if want == "save" and not ap.has_animation("save"):
+        want = "slide" if ap.has_animation("slide") else "stumble"
     if want == "cheer" and not ap.has_animation("cheer"):
         want = "idle"
     if not ap.has_animation(want):
@@ -798,7 +810,6 @@ func animate(dt: float):
         p.ph += s * dt * 1.7
         p.ky = max(0.0, p.ky - dt)
         p.tk = max(0.0, p.tk - dt)
-        p.sv = max(0.0, p.sv - dt)
         if p.has("ap"):
             model_anim(p, win, s)
             n.position.y = 0
@@ -1338,7 +1349,6 @@ func ai(p, dt: float):
 func move(dt: float):
     for p in P:
         p.hit_cd = maxf(0.0, p.hit_cd - dt)
-        p.sv = maxf(0.0, p.sv - dt)
         if p.tk > 0:
             var slide_factor: float = clamp(p.tk / .55, 0.0, 1.0)
             p.v = p.slide_dir * (6.0 * slide_factor)
