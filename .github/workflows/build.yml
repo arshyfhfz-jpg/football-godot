@@ -6,6 +6,9 @@ on:
   push:
     branches:
       - main
+  pull_request:
+    branches:
+      - main
 
 jobs:
   build:
@@ -15,7 +18,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Install Java and tools
         run: |
@@ -66,13 +69,16 @@ jobs:
       - name: Import project
         run: godot --headless --editor --path . --quit
 
+      - name: Run gameplay startup smoke test
+        run: godot --headless --path . --quit-after 3
+
       - name: Build APK
         run: |
           mkdir -p build
           godot --headless --path . --export-debug "Android" build/football-godot.apk
 
       - name: Upload APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: football-godot-APK
           path: build/football-godot.apk

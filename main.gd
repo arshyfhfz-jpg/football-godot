@@ -10,6 +10,8 @@ var own = null
 var ctl = null
 var cd := 0.0
 var swt := 0.0
+var ai_accumulator := 0.0
+const AI_UPDATE_INTERVAL := 1.0 / 30.0
 var sc := [0, 0]
 var tl := 90.0
 var kt := 0
@@ -21,6 +23,11 @@ var cam: Camera3D
 var joy := Vector2.ZERO
 var jid := -1
 var jo := Vector2.ZERO
+var ui_factor := 1.0
+var ui_offset := Vector2.ZERO
+var action_touches: Dictionary = {}
+var joy_base: Panel
+var joy_knob: Panel
 var w_shoot := false
 var w_pass := false
 var w_tkl := false
@@ -43,6 +50,9 @@ var playing := false
 var intro := 0.0
 var hud: Control
 var menu: Control
+var vignette: TextureRect
+var pause_panel: Control
+var manual_paused := false
 var mvals := []
 var sw := []
 var dmul := 1.0
@@ -54,6 +64,13 @@ var bars := []
 var rp_lab: Label
 var lib: AnimationLibrary = null
 var lib_tried := false
+var mobile_build := false
+var quality_level := 1 # 0=Low, 1=Balanced, 2=High
+var crowd_visual: MultiMeshInstance3D
+var game_environment: Environment
+var sun_light: DirectionalLight3D
+var quality_button: Button
+const SETTINGS_PATH := "user://football3d_settings.cfg"
 const MODEL_DIR := "res://models/"
 const MODEL_SCALE := 1.0
 const MODEL_YAW := 0.0
@@ -92,18 +109,27 @@ func _ready():
     env.sky = sky
     env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
     env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-    env.glow_enabled = true
+    # Android devices (including Realme 7) use the mobile rendering profile.
+    mobile_build = OS.get_name() == "Android" or OS.has_feature("mobile")
+    # Start Android on the stable low-cost preset; users can raise quality
+    # from the menu after checking performance on their device.
+    quality_level = 0 if mobile_build else 2
+    var saved_settings := ConfigFile.new()
+    if saved_settings.load(SETTINGS_PATH) == OK:
+        quality_level = clampi(int(saved_settings.get_value("video", "quality", quality_level)), 0, 2)
+    game_environment = env
+    env.glow_enabled = not mobile_build
     env.adjustment_enabled = true
     env.adjustment_contrast = 1.08
     env.adjustment_saturation = 1.15
     var we := WorldEnvironment.new()
     we.environment = env
     add_child(we)
-    var sun := DirectionalLight3D.new()
-    sun.rotation_degrees = Vector3(-55, -30, 0)
-    sun.shadow_enabled = true
-    sun.directional_shadow_max_distance = 90.0
-    add_child(sun)
+    sun_light = DirectionalLight3D.new()
+    sun_light.rotation_degrees = Vector3(-55, -30, 0)
+    sun_light.shadow_enabled = false if mobile_build else true
+    sun_light.directional_shadow_max_distance = 90.0
+    add_child(sun_light)
     cam = Camera3D.new()
     cam.fov = 42
     cam.position = Vector3(0, 22, 32)
@@ -127,23 +153,73 @@ func _ready():
         var a := i * TAU / 28.0
         var seg := box(Vector3(cos(a) * 5, .02, sin(a) * 5), Vector3(1.2, .02, .15), W)
         seg.rotation.y = -a - PI / 2
+    # Regulation penalty areas and corner flags add useful pitch definition.
+    for side in [-1, 1]:
+        box(Vector3(side * (L - 16.5), .035, 0), Vector3(.14, .025, 20), W)
+        for z in [-10.0, 10.0]:
+            box(Vector3(side * (L - 8.25), .035, z), Vector3(16.5, .025, .14), W)
+        box(Vector3(side * (L - 5.5), .04, 0), Vector3(.14, .025, 11), W)
+        for z in [-5.5, 5.5]:
+            box(Vector3(side * (L - 2.75), .04, z), Vector3(5.5, .025, .14), W)
+        var spot := MeshInstance3D.new()
+        var spot_mesh := CylinderMesh.new()
+        spot_mesh.top_radius = .16
+        spot_mesh.bottom_radius = .16
+        spot_mesh.height = .025
+        spot.mesh = spot_mesh
+        spot.position = Vector3(side * (L - 11), .045, 0)
+        spot.material_override = mat(W, .9)
+        add_child(spot)
+    for sx in [-1, 1]:
+        for sz in [-1, 1]:
+            var pole := MeshInstance3D.new()
+            var pole_mesh := CylinderMesh.new()
+            pole_mesh.top_radius = .035
+            pole_mesh.bottom_radius = .035
+            pole_mesh.height = 1.1
+            pole.mesh = pole_mesh
+            pole.position = Vector3(sx * (L - .25), .55, sz * (WD - .25))
+            pole.material_override = mat(Color("eeeeee"), .5)
+            add_child(pole)
+            box(Vector3(sx * (L - .25) + .22, .92, sz * (WD - .25)), Vector3(.42, .24, .035), Color("ffd54f"))
     var mm := MultiMesh.new()
     mm.transform_format = MultiMesh.TRANSFORM_3D
     mm.use_colors = true
     var bm := BoxMesh.new()
     bm.size = Vector3(.5, .8, .4)
     mm.mesh = bm
-    mm.instance_count = 8 * 80
+    # Build matching grandstands on both long sides of the pitch.
+    # MultiMesh keeps the expanded crowd inexpensive to render.
+    mm.instance_count = 2 * 8 * 80
     var k := 0
-    var pal := [Color.RED, Color.BLUE, Color.WHITE, Color.YELLOW]
-    for i in 8:
-        box(Vector3(0, (1 + i * .9) / 2, -(24 + i * 1.2)), Vector3(124, 1 + i * .9, 1.2), Color("455a64"))
-        for j in 80:
-            mm.set_instance_transform(k, Transform3D(Basis(), Vector3(-60 + j * 1.5, 1 + i * .9 + .4, -(24 + i * 1.2) + .1)))
-            mm.set_instance_color(k, pal[randi() % 4])
-            k += 1
+    var pal := [Color("c62828"), Color("1565c0"), Color("eeeeee"), Color("f9a825"), Color("2e7d32")]
+    for side in [-1, 1]:
+        for i in 8:
+            var stand_z: float = side * (24 + i * 1.2)
+            box(Vector3(0, (1 + i * .9) / 2, stand_z), Vector3(124, 1 + i * .9, 1.2), Color("455a64"))
+            for j in 80:
+                mm.set_instance_transform(k, Transform3D(Basis(), Vector3(-60 + j * 1.5, 1 + i * .9 + .4, stand_z + side * .1)))
+                mm.set_instance_color(k, pal[randi() % pal.size()])
+                k += 1
+        # Continuous upper fascia gives each stand a finished stadium edge.
+        box(Vector3(0, 8.2, side * 34.0), Vector3(124, .55, 2.0), Color("263238"))
+    # Four simple floodlight masts frame the stadium without expensive real-time lights.
+    for sx in [-1, 1]:
+        for sz in [-1, 1]:
+            var mast := MeshInstance3D.new()
+            var mast_mesh := CylinderMesh.new()
+            mast_mesh.top_radius = .16
+            mast_mesh.bottom_radius = .24
+            mast_mesh.height = 13.0
+            mast.mesh = mast_mesh
+            mast.position = Vector3(sx * 31.0, 6.5, sz * 25.0)
+            mast.material_override = mat(Color("607d8b"), .55)
+            add_child(mast)
+            var head := box(Vector3(sx * 31.0, 13.1, sz * 25.0), Vector3(2.2, .35, 1.0), Color("eceff1"))
+            head.material_override = mat(Color("eceff1"), .35)
     var mi := MultiMeshInstance3D.new()
     mi.multimesh = mm
+    crowd_visual = mi
     var cm := StandardMaterial3D.new()
     cm.vertex_color_use_as_albedo = true
     mi.material_override = cm
@@ -155,41 +231,55 @@ func _ready():
     ball.mesh = sm
     add_child(ball)
     build_teams()
+    if mobile_build:
+        # Disable shadow casting on every 3D instance for a clean, stable
+        # mobile frame; the directional light is also shadow-free above.
+        for node in find_children("*", "GeometryInstance3D", true, false):
+            var geometry := node as GeometryInstance3D
+            if geometry != null:
+                geometry.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     ui = CanvasLayer.new()
     add_child(ui)
-    var vg := TextureRect.new()
+    vignette = TextureRect.new()
     var gt := GradientTexture2D.new()
     var gr := Gradient.new()
     gr.colors = PackedColorArray([Color(0, 0, 0, 0), Color(0, 0, 0, .6)])
     gr.offsets = PackedFloat32Array([.5, 1.0])
+    # The old radial vignette darkened up to 60% of the screen edges
+    # and looked like a large unexplained shadow on mobile.
+    gr.colors = PackedColorArray([Color(0, 0, 0, 0), Color(0, 0, 0, 0)])
     gt.gradient = gr
     gt.fill = GradientTexture2D.FILL_RADIAL
     gt.fill_from = Vector2(.5, .5)
     gt.fill_to = Vector2(1.0, .5)
     gt.width = 256
     gt.height = 256
-    vg.texture = gt
-    vg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-    vg.stretch_mode = TextureRect.STRETCH_SCALE
-    vg.size = Vector2(1280, 720)
-    vg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    ui.add_child(vg)
+    vignette.texture = gt
+    vignette.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    vignette.stretch_mode = TextureRect.STRETCH_SCALE
+    vignette.size = Vector2(1280, 720)
+    vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    ui.add_child(vignette)
     hud = Control.new()
     hud.size = Vector2(1280, 720)
     hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
     hud.visible = false
     ui.add_child(hud)
+    build_touch_joystick()
     lab = mk_label(Vector2(0, 8), 40)
     big = mk_label(Vector2(0, 300), 90)
     mk_btn("تسديد", Vector2(1080, 520), 150, func(): w_shoot = true)
     mk_btn("تمرير", Vector2(900, 560), 130, func(): w_pass = true)
     mk_btn("ضغط", Vector2(1100, 360), 110, func(): w_tkl = true)
+    mk_btn("تبديل", Vector2(755, 555), 105, switch_player)
+    mk_btn("Ⅱ", Vector2(1190, 18), 68, pause_game)
     var sb := Button.new()
     sb.text = "ركض"
     sb.position = Vector2(930, 410)
     sb.size = Vector2(110, 110)
-    sb.modulate = Color(1, 1, 1, .6)
-    sb.add_theme_font_size_override("font_size", 28)
+    sb.modulate = Color.WHITE
+    sb.add_theme_font_size_override("font_size", 26)
+    style_button(sb, Color("80cbc4"))
     sb.button_down.connect(func(): sprint = true)
     sb.button_up.connect(func(): sprint = false)
     hud.add_child(sb)
@@ -216,7 +306,159 @@ func _ready():
     pb.show_percentage = false
     hud.add_child(pb)
     build_menu()
+    build_pause_ui()
+    apply_quality_profile()
+    get_viewport().size_changed.connect(apply_ui_layout)
+    apply_ui_layout()
     reset()
+
+func apply_ui_layout():
+    if hud == null or menu == null or vignette == null:
+        return
+    var view_size: Vector2 = get_viewport().get_visible_rect().size
+    if view_size.x <= 0 or view_size.y <= 0:
+        return
+    # Keep the authored 16:9 interface proportional and centered on wide or
+    # compact displays instead of stretching buttons and text independently.
+    var factor: float = min(1.0, min(view_size.x / 1280.0, view_size.y / 720.0))
+    var scaled := Vector2(1280, 720) * factor
+    var offset := (view_size - scaled) * 0.5
+    ui_factor = max(factor, 0.01)
+    ui_offset = offset
+    for root in [vignette, hud, menu]:
+        root.scale = Vector2.ONE * factor
+        root.position = offset
+
+func apply_quality_profile():
+    # The mobile preset deliberately avoids real-time shadows and glow; the
+    # crowd remains a single MultiMesh so visual density costs few draw calls.
+    var high := quality_level >= 2
+    if game_environment != null:
+        game_environment.glow_enabled = high and not mobile_build
+    if sun_light != null:
+        sun_light.shadow_enabled = high and not mobile_build
+    if crowd_visual != null and crowd_visual.multimesh != null:
+        crowd_visual.multimesh.visible_instance_count = [320, 640, 1280][quality_level]
+    # Conservative mobile caps improve frame pacing and reduce thermal spikes.
+    # Use a stable 60 Hz target on 60 Hz Android displays. The quality preset
+    # changes scene load (crowd density), not the simulation's frame cadence.
+    Engine.max_fps = 60
+    if quality_button != null:
+        quality_button.text = "الجودة: " + ["منخفضة", "متوازنة", "عالية"][quality_level]
+
+func cycle_quality():
+    quality_level = (quality_level + 1) % 3
+    var saved_settings := ConfigFile.new()
+    saved_settings.set_value("video", "quality", quality_level)
+    var save_error := saved_settings.save(SETTINGS_PATH)
+    if save_error != OK:
+        push_warning("تعذر حفظ إعدادات الجودة: " + str(save_error))
+    apply_quality_profile()
+
+func build_touch_joystick():
+    joy_base = Panel.new()
+    joy_base.size = Vector2(150, 150)
+    joy_base.visible = false
+    joy_base.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    var base_style := StyleBoxFlat.new()
+    base_style.bg_color = Color(0.03, 0.08, 0.14, 0.42)
+    base_style.border_color = Color(0.75, 0.85, 1.0, 0.65)
+    base_style.set_border_width_all(3)
+    base_style.set_corner_radius_all(75)
+    joy_base.add_theme_stylebox_override("panel", base_style)
+    hud.add_child(joy_base)
+    joy_knob = Panel.new()
+    joy_knob.size = Vector2(64, 64)
+    joy_knob.visible = false
+    joy_knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    var knob_style := StyleBoxFlat.new()
+    knob_style.bg_color = Color(0.3, 0.65, 0.95, 0.78)
+    knob_style.border_color = Color.WHITE
+    knob_style.set_border_width_all(2)
+    knob_style.set_corner_radius_all(32)
+    joy_knob.add_theme_stylebox_override("panel", knob_style)
+    hud.add_child(joy_knob)
+
+func build_pause_ui():
+    pause_panel = Control.new()
+    pause_panel.size = Vector2(1280, 720)
+    pause_panel.visible = false
+    hud.add_child(pause_panel)
+    var shade := ColorRect.new()
+    shade.size = Vector2(1280, 720)
+    shade.color = Color(0.015, 0.025, 0.05, 0.88)
+    pause_panel.add_child(shade)
+    var title := Label.new()
+    title.text = "إيقاف مؤقت"
+    title.position = Vector2(340, 205)
+    title.size = Vector2(600, 90)
+    title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    title.add_theme_font_size_override("font_size", 58)
+    title.add_theme_color_override("font_color", Color("ffd54f"))
+    pause_panel.add_child(title)
+    var resume := Button.new()
+    resume.text = "متابعة المباراة"
+    resume.position = Vector2(440, 330)
+    resume.size = Vector2(400, 76)
+    resume.add_theme_font_size_override("font_size", 30)
+    style_button(resume, Color("66bb6a"))
+    resume.pressed.connect(resume_game)
+    pause_panel.add_child(resume)
+    var leave := Button.new()
+    leave.text = "العودة إلى القائمة"
+    leave.position = Vector2(440, 430)
+    leave.size = Vector2(400, 76)
+    leave.add_theme_font_size_override("font_size", 28)
+    style_button(leave, Color("ef5350"))
+    leave.pressed.connect(return_to_menu)
+    pause_panel.add_child(leave)
+
+func refresh_touch_actions():
+    # Rebuild held-action states from all active fingers. Releasing one finger
+    # must not leave an action stuck, nor cancel another finger holding it.
+    var active_actions: Array = action_touches.values()
+    w_shoot = active_actions.has("shoot")
+    w_pass = active_actions.has("pass")
+    w_tkl = active_actions.has("tackle")
+    sprint = active_actions.has("sprint")
+
+func pause_game():
+    if not playing or replaying or manual_paused:
+        return
+    manual_paused = true
+    action_touches.clear()
+    refresh_touch_actions()
+    pause_panel.visible = true
+
+func resume_game():
+    manual_paused = false
+    if pause_panel != null:
+        pause_panel.visible = false
+
+func return_to_menu():
+    manual_paused = false
+    if pause_panel != null:
+        pause_panel.visible = false
+    playing = false
+    replaying = false
+    hud.visible = false
+    menu.visible = true
+
+func switch_player():
+    if not playing or manual_paused or replaying:
+        return
+    var best = null
+    var best_distance := INF
+    for p in P:
+        if p.t != 0 or p == ctl or p.r == 0 or not is_instance_valid(p.n) or p.n.is_queued_for_deletion():
+            continue
+        var distance: float = p.n.position.distance_to(ball.position)
+        if distance < best_distance:
+            best_distance = distance
+            best = p
+    if best != null:
+        ctl = best
+        swt = 0.9
 
 func mk_label(pos: Vector2, fs: int) -> Label:
     var l := Label.new()
@@ -229,13 +471,34 @@ func mk_label(pos: Vector2, fs: int) -> Label:
     hud.add_child(l)
     return l
 
+func style_button(b: Button, accent: Color = Color("42a5f5")):
+    var normal := StyleBoxFlat.new()
+    normal.bg_color = Color(0.035, 0.075, 0.13, 0.88)
+    normal.border_color = accent
+    normal.set_border_width_all(2)
+    normal.set_corner_radius_all(18)
+    normal.shadow_color = Color(0, 0, 0, 0.28)
+    normal.shadow_size = 4
+    var hover: StyleBoxFlat = normal.duplicate()
+    hover.bg_color = Color(0.08, 0.16, 0.25, 0.96)
+    var pressed: StyleBoxFlat = normal.duplicate()
+    pressed.bg_color = accent.darkened(0.48)
+    b.add_theme_stylebox_override("normal", normal)
+    b.add_theme_stylebox_override("hover", hover)
+    b.add_theme_stylebox_override("pressed", pressed)
+    b.add_theme_stylebox_override("focus", normal)
+    b.add_theme_color_override("font_color", Color.WHITE)
+    b.add_theme_color_override("font_hover_color", Color("fff3c4"))
+    b.add_theme_color_override("font_pressed_color", Color.WHITE)
+
 func mk_btn(txt: String, pos: Vector2, s: float, f: Callable):
     var b := Button.new()
     b.text = txt
     b.position = pos
     b.size = Vector2(s, s)
-    b.modulate = Color(1, 1, 1, .6)
-    b.add_theme_font_size_override("font_size", 28)
+    b.modulate = Color.WHITE
+    b.add_theme_font_size_override("font_size", 26)
+    style_button(b, Color("64b5f6"))
     b.pressed.connect(f)
     hud.add_child(b)
 
@@ -303,7 +566,11 @@ func load_lib():
         var path: String = MODEL_DIR + nm + ".fbx"
         if not ResourceLoader.exists(path):
             continue
-        var inst: Node = load(path).instantiate()
+        var packed: PackedScene = load(path) as PackedScene
+        if packed == null:
+            push_warning("تعذر تحميل ملف الحركة: " + path)
+            continue
+        var inst: Node = packed.instantiate()
         var ap := find_ap(inst)
         if ap != null:
             for an in ap.get_animation_list():
@@ -314,8 +581,12 @@ func load_lib():
                     nl.add_animation(nm, a)
                     break
         inst.free()
-    if nl.get_animation_list().size() > 0:
+    # A usable player model must have an idle pose; otherwise use the
+    # procedural player so an incomplete FBX set cannot freeze the team.
+    if nl.has_animation("idle"):
         lib = nl
+    else:
+        push_warning("ملف الحركة idle.fbx غير صالح أو لا يحتوي حركة idle؛ سيتم استخدام الشخصيات البديلة")
 
 func entry(n: Node3D, t: int, r: int) -> Dictionary:
     var dr := 1.0 if t == 0 else -1.0
@@ -324,10 +595,17 @@ func entry(n: Node3D, t: int, r: int) -> Dictionary:
     return {"n": n, "t": t, "r": r, "v": Vector3.ZERO, "st": 0.0, "h": 0.0, "cdn": 0.0, "home": Vector3(dr * X[r], 0, Z[r]),
         "ph": randf() * 6.0, "sa": 0.0, "ky": 0.0, "tk": 0.0, "yc": 0, "cur": ""}
 
-func mk_model(t: int, r: int):
+func mk_model(t: int, r: int) -> bool:
+    var packed: PackedScene = load(MODEL_DIR + "player.fbx") as PackedScene
+    if packed == null:
+        push_warning("تعذر تحميل نموذج اللاعب player.fbx؛ سيتم استخدام النموذج البديل")
+        return false
     var n := Node3D.new()
     add_child(n)
-    var m: Node3D = load(MODEL_DIR + "player.fbx").instantiate()
+    var m: Node3D = packed.instantiate() as Node3D
+    if m == null:
+        n.queue_free()
+        return false
     m.scale = Vector3.ONE * MODEL_SCALE
     m.rotation.y = MODEL_YAW
     n.add_child(m)
@@ -336,11 +614,16 @@ func mk_model(t: int, r: int):
     var jm := mat(Color("222222"), .5)
     for node in m.find_children("*", "MeshInstance3D", true, false):
         var mi := node as MeshInstance3D
+        if mi.mesh == null:
+            continue
         for i in mi.mesh.get_surface_count():
             var sm := mi.mesh.surface_get_material(i)
-            if sm != null and String(sm.resource_name).contains("Joint"):
+            var material_name := String(sm.resource_name).to_lower() if sm != null else ""
+            # Preserve the FBX skin, hair, boots and shading materials. Only
+            # recolor clearly named uniform surfaces for each team.
+            if material_name.contains("joint"):
                 mi.set_surface_override_material(i, jm)
-            else:
+            elif material_name.contains("shirt") or material_name.contains("jersey") or material_name.contains("uniform") or material_name.contains("cloth"):
                 mi.set_surface_override_material(i, mt)
     var ap := find_ap(m)
     if ap == null:
@@ -362,6 +645,7 @@ func mk_model(t: int, r: int):
     var d := entry(n, t, r)
     d["ap"] = ap
     P.append(d)
+    return true
 
 func model_anim(p, win: int, s: float):
     var want := "idle"
@@ -379,7 +663,14 @@ func model_anim(p, win: int, s: float):
         want = "run"
         spd = clamp(s / 5.0, .7, 1.5)
     var ap: AnimationPlayer = p.ap
-    if p.cur != want and ap.has_animation(want):
+    if want == "cheer" and not ap.has_animation("cheer"):
+        want = "idle"
+    if not ap.has_animation(want):
+        if ap.has_animation("idle"):
+            want = "idle"
+        else:
+            return
+    if p.cur != want:
         ap.play(want, .15)
         p.cur = want
     ap.speed_scale = spd * (.5 if replaying else 1.0)
@@ -388,8 +679,7 @@ func model_anim(p, win: int, s: float):
         p.n.rotation.y = lerp_angle(p.n.rotation.y, atan2(d.x, d.z), .08)
 
 func mk_player(t: int, r: int):
-    if lib != null:
-        mk_model(t, r)
+    if lib != null and mk_model(t, r):
         return
     var n := Node3D.new()
     n.scale = Vector3.ONE * .95
@@ -518,53 +808,183 @@ func animate(dt: float):
             n.rotation.y = lerp_angle(n.rotation.y, atan2(d.x, d.z), min(1.0, dt * 4))
 
 func reset():
+    ai_accumulator = 0.0
     for p in P:
+        if not is_instance_valid(p.n):
+            continue
         p.n.position = p.home
         p.v = Vector3.ZERO
+        p.st = 0.0
+        p.h = 0.0
+        p.cdn = 0.0
+        p.ky = 0.0
+        p.tk = 0.0
+        p.sa = 0.0
         p.n.rotation.y = PI / 2 if p.t == 0 else -PI / 2
     var k = null
+    # Prefer a forward player for kick-off, then any outfield player, then the keeper.
     for p in P:
         if p.t == kt and p.r >= 9:
             k = p
+            break
     if k == null:
         for p in P:
             if p.t == kt and p.r > 0:
                 k = p
+                break
+    if k == null:
+        for p in P:
+            if p.t == kt:
+                k = p
+                break
     swt = 0.0
+    cd = 0.3
     card.visible = false
+    card_t = 0.0
+    msg_t = 0.0
     off_list = []
+    off_t = 0.0
+    off_team = 0
     rec.clear()
+    replaying = false
+    rp_f = 0.0
+    goal_pend = false
+    sprint = false
+    stam = 1.0
+    if pb != null:
+        pb.value = stam
+    joy = Vector2.ZERO
+    jid = -1
+    action_touches.clear()
+    sprint = false
+    w_shoot = false
+    w_pass = false
+    w_tkl = false
+    if k == null:
+        own = null
+        ctl = null
+        bv = Vector3.ZERO
+        push_warning("لا يوجد لاعب متاح لتنفيذ بداية اللعب للفريق المحدد")
+        return
     k.n.position = Vector3(-(1 if kt == 0 else -1) * .9, 0, 0)
     own = k
+    ball.position = k.n.position + Vector3(sin(k.n.rotation.y), 0, cos(k.n.rotation.y)) * .75 + Vector3(0, .2, 0)
     ctl = null
-    for p in P:
-        if p.t == 0 and p.r >= 9:
-            ctl = p
+    ensure_controlled_player()
     bv = Vector3.ZERO
 
+func ensure_controlled_player():
+    if ctl != null and P.has(ctl) and is_instance_valid(ctl.n) and not ctl.n.is_queued_for_deletion():
+        return
+    var best = null
+    var best_distance := INF
+    for p in P:
+        if p.t != 0 or not is_instance_valid(p.n) or p.n.is_queued_for_deletion():
+            continue
+        # Prefer an outfield player; if all have been sent off, allow the keeper.
+        if p.r == 0:
+            continue
+        var distance: float = p.n.position.distance_to(ball.position)
+        if distance < best_distance:
+            best_distance = distance
+            best = p
+    if best == null:
+        for p in P:
+            if p.t == 0 and is_instance_valid(p.n) and not p.n.is_queued_for_deletion():
+                best = p
+                break
+    ctl = best
+    swt = 0.4
+
 func _input(e):
+    if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_ESCAPE and playing and not replaying:
+        if manual_paused:
+            resume_game()
+        else:
+            pause_game()
+        return
+    if manual_paused:
+        return
     if replaying and e is InputEventScreenTouch and e.pressed:
         rp_f = 99999.0
         return
     if not playing:
         return
     if e is InputEventScreenTouch:
-        if e.pressed and jid == -1 and e.position.x < get_viewport().get_visible_rect().size.x * .5:
-            jid = e.index
-            jo = e.position
-            joy = Vector2.ZERO
-        elif not e.pressed and e.index == jid:
-            jid = -1
-            joy = Vector2.ZERO
+        var ui_pos: Vector2 = (e.position - ui_offset) / ui_factor
+        if e.pressed:
+            # Track each finger independently so sprint + pass/shoot can be
+            # pressed together on mobile instead of blocking the second touch.
+            var action := ""
+            if Rect2(Vector2(1190, 18), Vector2(68, 68)).has_point(ui_pos):
+                action = "pause"
+            elif Rect2(Vector2(1080, 520), Vector2(150, 150)).has_point(ui_pos):
+                action = "shoot"
+            elif Rect2(Vector2(900, 560), Vector2(130, 130)).has_point(ui_pos):
+                action = "pass"
+            elif Rect2(Vector2(1100, 360), Vector2(110, 110)).has_point(ui_pos):
+                action = "tackle"
+            elif Rect2(Vector2(755, 555), Vector2(105, 105)).has_point(ui_pos):
+                action = "switch"
+            elif Rect2(Vector2(930, 410), Vector2(110, 110)).has_point(ui_pos):
+                action = "sprint"
+            if action != "":
+                action_touches[e.index] = action
+                refresh_touch_actions()
+                if action == "pause":
+                    pause_game()
+                elif action == "shoot":
+                    w_shoot = true
+                elif action == "pass":
+                    w_pass = true
+                elif action == "tackle":
+                    w_tkl = true
+                elif action == "switch":
+                    switch_player()
+                elif action == "sprint":
+                    sprint = true
+                get_viewport().set_input_as_handled()
+                return
+            if ui_pos.x < 640.0 and jid == -1:
+                jid = e.index
+                jo = ui_pos
+                joy = Vector2.ZERO
+                joy_base.position = jo - Vector2(75, 75)
+                joy_knob.position = jo - Vector2(32, 32)
+                joy_base.visible = true
+                joy_knob.visible = true
+                get_viewport().set_input_as_handled()
+                return
+        else:
+            if action_touches.has(e.index):
+                action_touches.erase(e.index)
+                refresh_touch_actions()
+                get_viewport().set_input_as_handled()
+                return
+            if e.index == jid:
+                jid = -1
+                joy = Vector2.ZERO
+                joy_base.visible = false
+                joy_knob.visible = false
+                get_viewport().set_input_as_handled()
+                return
     elif e is InputEventScreenDrag and e.index == jid:
-        joy = ((e.position - jo) / 60.0).limit_length(1.0)
+        var ui_pos: Vector2 = (e.position - ui_offset) / ui_factor
+        joy = ((ui_pos - jo) / 70.0).limit_length(1.0)
+        joy_knob.position = jo + joy * 48.0 - Vector2(32, 32)
+        get_viewport().set_input_as_handled()
 
 func _process(dt: float):
+    # Clamp large frame spikes so one delayed frame cannot teleport players
+    # or the ball and destabilize touch-driven gameplay.
+    dt = minf(dt, 0.05)
     if not playing:
         var t := Time.get_ticks_msec() * .001
         cam.position = Vector3(sin(t * .2) * 28, 13, 24 + cos(t * .2) * 6)
         cam.look_at(Vector3(0, 1.5, 0))
         animate(dt)
+        return
+    if manual_paused:
         return
     if replaying:
         do_replay(dt)
@@ -628,10 +1048,16 @@ func _process(dt: float):
     msg_t -= dt
     if msg_t <= 0 and big.text != "" and pause <= 0:
         big.text = ""
-    ctl_update()
-    for p in P:
-        if p != ctl:
-            ai(p, dt)
+    ctl_update(dt)
+    # Tactical decisions do not need to be recalculated at render frequency.
+    # Run team AI at 30 Hz while player movement and animation continue every frame.
+    ai_accumulator += dt
+    if ai_accumulator >= AI_UPDATE_INTERVAL:
+        var ai_dt: float = minf(ai_accumulator, 0.08)
+        ai_accumulator = 0.0
+        for p in P:
+            if p != ctl:
+                ai(p, ai_dt)
     move(dt)
     animate(dt)
     ball_update(dt)
@@ -639,34 +1065,36 @@ func _process(dt: float):
     cam_follow(dt)
     lab.text = "%d - %d    الشوط %d    %d:%02d" % [sc[0], sc[1], half, int(tl) / 60, int(tl) % 60]
 
-func ctl_update():
-    if swt <= 0:
-        var best = null
-        var bd := 1e9
-        if own != null and own.t == 0 and own.r > 0:
-            best = own
-        else:
-            for p in P:
-                if p.t == 0 and p.r > 0:
-                    var d: float = p.n.position.distance_to(ball.position)
-                    if d < bd:
-                        bd = d
-                        best = p
-        if best != null and best != ctl:
-            ctl = best
-            swt = .4
+func ctl_update(dt: float):
+    ensure_controlled_player()
+    if ctl == null:
+        var held_without_player: Array = action_touches.values()
+        if not held_without_player.has("shoot"):
+            w_shoot = false
+        if not held_without_player.has("pass"):
+            w_pass = false
+        if not held_without_player.has("tackle"):
+            w_tkl = false
+        sprint = false
+        return
+    # Keep the selected player under direct user control. Automatic switching
+    # every 0.4 seconds made the joystick appear to control the wrong player.
+    # Player changes now happen only via the switch button or invalid-player recovery.
     var i: Vector2 = (joy + Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")).limit_length(1.0)
     var spd := 7.0
     if sprint and stam > 0 and i.length() > .3:
         spd = 9.2
-        stam = max(0.0, stam - .3 * get_process_delta_time())
+        stam = max(0.0, stam - .3 * dt)
     else:
-        stam = min(1.0, stam + .12 * get_process_delta_time())
+        stam = min(1.0, stam + .12 * dt)
     pb.value = stam
     ctl.v = Vector3(i.x, 0, i.y) * spd
     var can: bool = own == ctl or (own == null and ctl.n.position.distance_to(ball.position) < 1.3 and ball.position.y < 1.0)
     if (w_shoot or Input.is_action_just_pressed("ui_accept")) and can:
-        var dir: Vector3 = Vector3(i.x, 0, i.y) if i.length() > .3 else Vector3(1, 0, -ctl.n.position.z * .05)
+        var attack_x := 1.0 if ctl.t == 0 else -1.0
+        var dir: Vector3 = Vector3(i.x, 0, i.y) if i.length() > .3 else Vector3(attack_x, 0, -ctl.n.position.z * .05)
+        if dir.length_squared() < 0.001:
+            dir = Vector3(attack_x, 0, 0)
         kick(dir, 18.0, 4.0)
     if w_pass and can:
         var m = mate(ctl)
@@ -677,9 +1105,15 @@ func ctl_update():
             swt = .5
     if w_tkl and own != null and own.t == 1 and ctl.n.position.distance_to(own.n.position) < 2.2:
         tackle(ctl, own)
-    w_shoot = false
-    w_pass = false
-    w_tkl = false
+    # Touch actions stay active for as long as their finger is held.
+    # Mouse/UI clicks remain one-shot because they are not in action_touches.
+    var held_actions: Array = action_touches.values()
+    if not held_actions.has("shoot"):
+        w_shoot = false
+    if not held_actions.has("pass"):
+        w_pass = false
+    if not held_actions.has("tackle"):
+        w_tkl = false
 
 func kick(dir: Vector3, sp: float, up: float, is_pass := false):
     dir.y = 0
@@ -687,22 +1121,48 @@ func kick(dir: Vector3, sp: float, up: float, is_pass := false):
         own.ky = .35
         if is_pass:
             mark_off(own)
+    if dir.length_squared() < 0.001:
+        dir = Vector3(1, 0, 0) if lt == 0 else Vector3(-1, 0, 0)
     bv = dir.normalized() * sp + Vector3(0, up, 0)
     own = null
     cd = .35
     ball.position.y = max(ball.position.y, .3)
 
 func mate(p):
+    if p == null or not is_instance_valid(p.n):
+        return null
     var best = null
-    var bs := -1e9
+    var best_score := -INF
     var dr: float = 1.0 if p.t == 0 else -1.0
+    var offside_line: float = max(line_for(p.t), ball.position.x * dr)
     for q in P:
-        if q.t == p.t and q != p and q.r > 0:
-            var d: float = p.n.position.distance_to(q.n.position)
-            var s: float = (q.n.position.x - p.n.position.x) * dr * .6 - d * .2
-            if s > bs:
-                bs = s
-                best = q
+        if q == p or q.t != p.t or q.r <= 0:
+            continue
+        if not is_instance_valid(q.n) or q.n.is_queued_for_deletion():
+            continue
+        var delta: Vector3 = q.n.position - p.n.position
+        var distance: float = delta.length()
+        if distance < 1.0 or distance > 25.0:
+            continue
+        # Avoid passing to a teammate already beyond the active offside line.
+        var progress: float = q.n.position.x * dr
+        if progress > offside_line + 0.15:
+            continue
+        var nearest_defender := 99.0
+        for opponent in P:
+            if opponent.t == p.t or opponent.r <= 0:
+                continue
+            if not is_instance_valid(opponent.n) or opponent.n.is_queued_for_deletion():
+                continue
+            nearest_defender = min(nearest_defender, q.n.position.distance_to(opponent.n.position))
+        var forward_gain: float = (q.n.position.x - p.n.position.x) * dr
+        var space_bonus: float = min(nearest_defender, 8.0) * 0.55
+        var distance_penalty: float = distance * 0.24
+        var backward_penalty: float = max(0.0, -forward_gain) * 0.8
+        var score: float = forward_gain * 0.9 + space_bonus - distance_penalty - backward_penalty
+        if score > best_score:
+            best_score = score
+            best = q
     return best
 
 func chaser(t: int):
@@ -717,52 +1177,80 @@ func chaser(t: int):
     return best
 
 func ai(p, dt: float):
+    if p == null or not is_instance_valid(p.n) or p.n.is_queued_for_deletion():
+        return
     var dr: float = 1.0 if p.t == 0 else -1.0
     var pos: Vector3 = p.n.position
     var tgt: Vector3 = pos
     var sp := 5.0
     if p.r == 0:
         var gx: float = -dr * (L - 1.2)
-        tgt = Vector3(gx + dr * clamp((16 - abs(ball.position.x - gx)) * .18, 0, 2.6), 0, clamp(ball.position.z * .4, -GW, GW))
+        tgt = Vector3(gx + dr * clamp((16.0 - abs(ball.position.x - gx)) * .18, 0.0, 2.6), 0, clamp(ball.position.z * .4, -GW, GW))
         sp = 6.5
         if own == p:
             p.h += dt
             tgt = pos
             if p.h > 1.0:
-                var m = mate(p)
-                kick(m.n.position - pos, 14.0, 2.0)
+                var keeper_outlet = mate(p)
+                if keeper_outlet != null:
+                    kick(keeper_outlet.n.position - pos, 14.0, 2.0, true)
+                else:
+                    own = null
+                    bv = Vector3(dr * 8.0, 2.0, 0)
         else:
             p.h = 0.0
     else:
-        var mine: bool = own != null and own.t == p.t
+        var mine: bool = own != null and is_instance_valid(own) and own.t == p.t
         if own == p:
-            tgt = Vector3(dr * L, 0, 0)
-            sp = 5.2
-            var dg: float = abs(dr * L - pos.x)
+            tgt = Vector3(dr * (L - 2.0), 0, clamp(-pos.z * .18, -4.0, 4.0))
+            sp = 5.4
+            var goal_distance: float = abs(dr * L - pos.x)
+            var pressure := 99.0
+            for opponent in P:
+                if opponent.t != p.t and opponent.r > 0 and is_instance_valid(opponent.n) and not opponent.n.is_queued_for_deletion():
+                    pressure = min(pressure, pos.distance_to(opponent.n.position))
             p.cdn -= dt
-            if p.cdn <= 0:
-                p.cdn = .3 + randf() * .4
-                if dg < 15 and randf() < (.7 if dg < 9 else .35):
-                    kick(Vector3(dr * L - pos.x, 0, randf_range(-GW + 1, GW - 1) - pos.z), 16.0, randf() * 3 + .5)
-                elif randf() < .25:
-                    var m = mate(p)
-                    kick(m.n.position - pos, 13.0, 0.0, true)
+            if p.cdn <= 0.0:
+                p.cdn = .28 + randf() * .22
+                var shot_lane: float = abs(pos.z) + abs(ball.position.z - pos.z) * .25
+                var can_shoot: bool = goal_distance < 16.0 and shot_lane < GW + 6.0
+                var receiver = mate(p)
+                if can_shoot and (goal_distance < 10.0 or pressure > 2.8 or receiver == null):
+                    var aim_z: float = clamp(-pos.z * .55 + randf_range(-1.0, 1.0), -GW + .35, GW - .35)
+                    kick(Vector3(dr * L - pos.x, 0, aim_z - pos.z), 17.0 if goal_distance < 10.0 else 15.5, randf_range(1.0, 2.6))
+                elif receiver != null and (pressure < 3.2 or goal_distance > 13.0):
+                    var pass_distance: float = pos.distance_to(receiver.n.position)
+                    kick(receiver.n.position - pos, clamp(pass_distance * 1.15 + 6.0, 10.0, 18.0), 0.0, true)
+                else:
+                    # Carry into open space rather than firing a low-quality random pass.
+                    var lane_z: float = clamp(pos.z * .35 + randf_range(-1.2, 1.2), -WD + 4.0, WD - 4.0)
+                    tgt = Vector3(dr * L, 0, lane_z)
         elif p == chaser(p.t) and not mine:
             tgt = ball.position
-            sp = 5.9
-            if own != null and own.t != p.t and pos.distance_to(own.n.position) < 1.4 and randf() < dt * 2.2:
+            sp = 6.0
+            if own != null and is_instance_valid(own) and own.t != p.t and pos.distance_to(own.n.position) < 1.7 and randf() < dt * 2.5:
                 tackle(p, own)
         else:
-            var fx: float = p.home.x + ball.position.x * .4 + (dr * 7 if mine else -dr * 2)
-            var fz: float = p.home.z + ball.position.z * .25
+            # Support play: spread into lanes and offer a forward passing option.
+            var fx: float = p.home.x + ball.position.x * .34 + (dr * 8.0 if mine else -dr * 2.5)
+            var fz: float = p.home.z * .72 + ball.position.z * .22
             if mine:
-                fx = dr * min(dr * fx, line_for(p.t) - .5)
-            tgt = Vector3(clamp(fx, -L + 4, L - 4), 0, clamp(fz, -WD + 3, WD - 3))
+                var attacking_line: float = line_for(p.t)
+                fx = dr * min(dr * fx, attacking_line - 1.0)
+                if abs(p.home.z) > 8.0:
+                    fz += sign(p.home.z) * 1.8
+            elif own != null and own.t != p.t:
+                # Nearby teammates compact around the ball; distant players retain shape.
+                fz = p.home.z * .65 + ball.position.z * .18
+            tgt = Vector3(clamp(fx, -L + 4.0, L - 4.0), 0, clamp(fz, -WD + 3.0, WD - 3.0))
     if p.t == 1:
         sp *= dmul
     var d: Vector3 = tgt - pos
     d.y = 0
-    p.v = p.v.lerp(d.normalized() * sp * min(1.0, d.length() / 2.5), min(1.0, dt * 8))
+    var desired := Vector3.ZERO
+    if d.length_squared() > 0.01:
+        desired = d.normalized() * sp * min(1.0, d.length() / 2.5)
+    p.v = p.v.lerp(desired, min(1.0, dt * 8.0))
 
 func move(dt: float):
     for p in P:
@@ -792,10 +1280,12 @@ func line_for(t: int) -> float:
     var dr: float = 1.0 if t == 0 else -1.0
     var xs := []
     for q in P:
-        if q.t != t:
+        if q.t != t and is_instance_valid(q.n) and not q.n.is_queued_for_deletion():
             xs.append(q.n.position.x * dr)
+    if xs.is_empty():
+        return 0.0
     xs.sort()
-    return xs[xs.size() - 2]
+    return xs[max(0, xs.size() - 2)]
 
 func mark_off(k):
     var dr: float = 1.0 if k.t == 0 else -1.0
@@ -850,7 +1340,12 @@ func foul(a, v):
             ctl = null
             swt = 0.0
         P.erase(a)
-        a.n.queue_free()
+        # Replay frames before/after a dismissal have different roster layouts.
+        # Drop the old recording so players are never mapped to the wrong frame.
+        rec.clear()
+        if is_instance_valid(a.n):
+            a.n.queue_free()
+        ensure_controlled_player()
     var sx := 1.0 if v.t == 0 else -1.0
     if pos.x * sx > L - 8 and abs(pos.z) < 10:
         penalty(sx, v.t)
@@ -859,6 +1354,8 @@ func foul(a, v):
 
 func penalty(sx: float, team: int):
     restart(Vector3(sx * (L - 7.0), 0, 0), team, "ضربة جزاء!")
+    if own == null or not is_instance_valid(own.n):
+        return
     own.n.rotation.y = atan2(sx, 0.0)
     for q in P:
         if q != own and q.r != 0 and q.n.position.x * sx > L - 12:
@@ -870,14 +1367,25 @@ func restart(pos: Vector3, team: int, txt: String, gk := false):
     var best = null
     var bd := 1e9
     for p in P:
-        if p.t == team and ((gk and p.r == 0) or (not gk and p.r > 0)):
+        if p.t == team and is_instance_valid(p.n) and not p.n.is_queued_for_deletion() and ((gk and p.r == 0) or (not gk and p.r > 0)):
             var d: float = p.n.position.distance_to(pos)
             if d < bd:
                 bd = d
                 best = p
+    if best == null:
+        for p in P:
+            if p.t == team and is_instance_valid(p.n) and not p.n.is_queued_for_deletion():
+                best = p
+                break
+    if best == null:
+        own = null
+        bv = Vector3.ZERO
+        push_warning("تعذر تنفيذ استئناف اللعب: لا يوجد لاعب متاح للفريق")
+        return
     best.n.position = pos
     best.n.rotation.y = atan2(-pos.x, -pos.z)
     best.v = Vector3.ZERO
+    best.st = 0.0
     own = best
     bv = Vector3.ZERO
     cd = .3
@@ -885,25 +1393,72 @@ func restart(pos: Vector3, team: int, txt: String, gk := false):
     big.text = txt
     msg_t = 1.2
 
+func collide_goal_frame():
+    # Resolve contact with both posts and the crossbar before goal-line tests.
+    # This prevents the ball passing through the visible goal frame.
+    for side in [-1, 1]:
+        for z in [-GW, GW]:
+            var post_center := Vector3(side * L, GH * .5, z)
+            var post_delta: Vector3 = ball.position - post_center
+            var post_min := .37
+            if post_delta.length_squared() < post_min * post_min:
+                var normal := post_delta.normalized() if post_delta.length_squared() > .0001 else Vector3(-side, 0, 0)
+                ball.position = post_center + normal * post_min
+                var impact: float = bv.dot(normal)
+                if impact < 0.0:
+                    bv -= normal * (1.55 * impact)
+        var bar_center := Vector3(side * L, GH, 0)
+        var bar_delta: Vector3 = ball.position - bar_center
+        var bar_min := .38
+        if bar_delta.length_squared() < bar_min * bar_min:
+            var bar_normal := bar_delta.normalized() if bar_delta.length_squared() > .0001 else Vector3(-side, 0, 0)
+            ball.position = bar_center + bar_normal * bar_min
+            var bar_impact: float = bv.dot(bar_normal)
+            if bar_impact < 0.0:
+                bv -= bar_normal * (1.5 * bar_impact)
+
 func ball_update(dt: float):
     if own != null:
-        var n: Node3D = own.n
-        lt = own.t
-        if own.t != off_team:
-            off_list = []
-        var ph: float = own.ph
-        var sa: float = own.sa
-        ball.position = n.position + Vector3(sin(n.rotation.y), 0, cos(n.rotation.y)) * (.75 + sin(ph * 2.0) * .12 * sa) + Vector3(0, .2 + abs(sin(ph)) * .08 * sa, 0)
-        bv = Vector3.ZERO
-        return
-    bv.y -= 22 * dt
+        if not is_instance_valid(own) or not is_instance_valid(own.n) or own.n.is_queued_for_deletion():
+            own = null
+        else:
+            var n: Node3D = own.n
+            lt = own.t
+            if own.t != off_team:
+                off_list = []
+            var ph: float = own.ph
+            var sa: float = own.sa
+            ball.position = n.position + Vector3(sin(n.rotation.y), 0, cos(n.rotation.y)) * (.75 + sin(ph * 2.0) * .12 * sa) + Vector3(0, .2 + abs(sin(ph)) * .08 * sa, 0)
+            bv = Vector3.ZERO
+            return
+
+    # Frame-rate independent ball motion: gravity, air resistance and rolling drag.
+    bv.y -= 22.0 * dt
     ball.position += bv * dt
-    if ball.position.y < .2:
+    if ball.position.y <= .2:
         ball.position.y = .2
-        bv.y = -bv.y * .55 if bv.y < -2 else 0.0
-    var f: float = 1.0 - dt * (.9 if ball.position.y < .22 else .15)
-    bv.x *= f
-    bv.z *= f
+        if bv.y < -1.2:
+            bv.y = -bv.y * .48
+        else:
+            bv.y = 0.0
+        var rolling_drag: float = exp(-2.1 * dt)
+        bv.x *= rolling_drag
+        bv.z *= rolling_drag
+    else:
+        var air_drag: float = exp(-.12 * dt)
+        bv.x *= air_drag
+        bv.z *= air_drag
+        bv.y *= exp(-.025 * dt)
+
+    # Prevent unstable velocities after frame spikes or unusually strong kicks.
+    var horizontal_speed := Vector2(bv.x, bv.z).length()
+    if horizontal_speed > 28.0:
+        var horizontal := Vector2(bv.x, bv.z).normalized() * 28.0
+        bv.x = horizontal.x
+        bv.z = horizontal.y
+    bv.y = clamp(bv.y, -24.0, 18.0)
+    collide_goal_frame()
+
     if abs(ball.position.z) > WD + .3:
         restart(Vector3(clamp(ball.position.x, -L + 1, L - 1), 0, sign(ball.position.z) * WD), 1 - lt, "رمية تماس")
         return
@@ -920,18 +1475,25 @@ func ball_update(dt: float):
             else:
                 restart(Vector3(sx * (L - 5.5), 0, 0), dfn, "ضربة مرمى", true)
             return
-    ball.rotation.x += bv.z * dt * 3
-    ball.rotation.z -= bv.x * dt * 3
-    if cd <= 0:
+
+    ball.rotation.x += bv.z * dt * 3.0
+    ball.rotation.z -= bv.x * dt * 3.0
+
+    if cd <= 0.0:
         var sp := Vector2(bv.x, bv.z).length()
         for p in P:
+            if p == null or p.r < 0 or not is_instance_valid(p.n) or p.n.is_queued_for_deletion():
+                continue
             var gk: bool = p.r == 0
             var pp: Vector3 = p.n.position
-            if Vector2(pp.x - ball.position.x, pp.z - ball.position.z).length() < (1.3 if gk else 1.0) and ball.position.y < (2.3 if gk else 1.1) and sp < (14.0 if gk else 17.0) and p.st <= 0:
+            var reach: float = 1.35 if gk else 1.0
+            var max_height: float = 2.35 if gk else 1.05
+            var control_speed: float = 18.0 if gk else 15.5
+            var distance: float = Vector2(pp.x - ball.position.x, pp.z - ball.position.z).length()
+            if distance < reach and ball.position.y < max_height and sp < control_speed and p.st <= 0.0:
                 own = p
                 check_off(p)
                 break
-
 func goal(t: int):
     sc[t] += 1
     big.text = "هدف!" if t == 0 else "هدف للخصم"
@@ -995,7 +1557,8 @@ func menu_btn(txt: String, pos: Vector2, size: Vector2, f: Callable):
     b.text = txt
     b.position = pos
     b.size = size
-    b.add_theme_font_size_override("font_size", 34)
+    b.add_theme_font_size_override("font_size", 30)
+    style_button(b, Color("ffd54f"))
     b.pressed.connect(f)
     menu.add_child(b)
 
@@ -1021,8 +1584,15 @@ func build_menu():
             c.position = Vector2(975, y + 12)
             menu.add_child(c)
             sw.append(c)
-    menu_btn("ابدأ المباراة", Vector2(480, 600), Vector2(320, 84), start_game)
+    menu_btn("ابدأ المباراة", Vector2(390, 600), Vector2(330, 84), start_game)
+    quality_button = Button.new()
+    quality_button.position = Vector2(770, 610)
+    quality_button.size = Vector2(260, 64)
+    quality_button.add_theme_font_size_override("font_size", 26)
+    quality_button.pressed.connect(cycle_quality)
+    menu.add_child(quality_button)
     refresh_menu()
+    apply_quality_profile()
 
 func opt_text(i: int) -> String:
     if i < 2:
@@ -1051,7 +1621,13 @@ func start_game():
     half = 1
     tl = 90.0
     kt = 0
+    # A new match must not inherit the previous match's full-time state.
+    ft = false
+    pause = 0.0
+    goal_pend = false
     reset()
+    manual_paused = false
+    pause_panel.visible = false
     menu.visible = false
     hud.visible = true
     playing = true
@@ -1069,6 +1645,10 @@ func rec_frame():
         rec.pop_front()
 
 func start_replay():
+    if rec.size() < 2:
+        replaying = false
+        reset()
+        return
     replaying = true
     rp_f = 0.0
     big.text = ""
@@ -1080,6 +1660,13 @@ func start_replay():
             c.visible = false
 
 func do_replay(dt: float):
+    if rec.is_empty():
+        replaying = false
+        rp_lab.visible = false
+        for b in bars:
+            b.visible = false
+        reset()
+        return
     rp_f += dt * 30.0
     var idx := int(rp_f)
     if idx >= rec.size():
@@ -1119,8 +1706,8 @@ func confetti(pos: Vector3, col: Color):
         var ps := CPUParticles3D.new()
         ps.position = pos
         ps.one_shot = true
-        ps.amount = 70
-        ps.lifetime = 2.6
+        ps.amount = 28
+        ps.lifetime = 1.8
         ps.explosiveness = .95
         ps.direction = Vector3(0, 1, 0)
         ps.spread = 55.0
