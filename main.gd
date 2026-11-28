@@ -407,12 +407,21 @@ func build_pause_ui():
     leave.pressed.connect(return_to_menu)
     pause_panel.add_child(leave)
 
+func refresh_touch_actions():
+    # Rebuild held-action states from all active fingers. Releasing one finger
+    # must not leave an action stuck, nor cancel another finger holding it.
+    var active_actions: Array = action_touches.values()
+    w_shoot = active_actions.has("shoot")
+    w_pass = active_actions.has("pass")
+    w_tkl = active_actions.has("tackle")
+    sprint = active_actions.has("sprint")
+
 func pause_game():
     if not playing or replaying or manual_paused:
         return
     manual_paused = true
     action_touches.clear()
-    sprint = false
+    refresh_touch_actions()
     pause_panel.visible = true
 
 func resume_game():
@@ -911,6 +920,7 @@ func _input(e):
                 action = "sprint"
             if action != "":
                 action_touches[e.index] = action
+                refresh_touch_actions()
                 if action == "pause":
                     pause_game()
                 elif action == "shoot":
@@ -938,7 +948,7 @@ func _input(e):
         else:
             if action_touches.has(e.index):
                 action_touches.erase(e.index)
-                sprint = action_touches.values().has("sprint")
+                refresh_touch_actions()
                 get_viewport().set_input_as_handled()
                 return
             if e.index == jid:
