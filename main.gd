@@ -234,7 +234,7 @@ func apply_ui_layout():
         return
     # Keep the authored 16:9 interface proportional and centered on wide or
     # compact displays instead of stretching buttons and text independently.
-    var factor: float = min(view_size.x / 1280.0, view_size.y / 720.0)
+    var factor: float = min(1.0, min(view_size.x / 1280.0, view_size.y / 720.0))
     var scaled := Vector2(1280, 720) * factor
     var offset := (view_size - scaled) * 0.5
     for root in [vignette, hud, menu]:
@@ -724,6 +724,8 @@ func _input(e):
             resume_game()
         else:
             pause_game()
+        return
+    if manual_paused:
         return
     if replaying and e is InputEventScreenTouch and e.pressed:
         rp_f = 99999.0
