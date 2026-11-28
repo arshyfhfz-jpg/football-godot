@@ -701,6 +701,24 @@ func model_anim(p, win: int, s: float):
         var d: Vector3 = ball.position - p.n.position
         p.n.rotation.y = lerp_angle(p.n.rotation.y, atan2(d.x, d.z), .08)
 
+func add_procedural_face(head_root: Node3D, skin: Material, hair_color: Color):
+    # Face points toward local +Z; all details are low-poly primitives.
+    var white := mat(Color("fff8e7"), .45)
+    var dark := mat(Color("17120f"), .55)
+    var hair := mat(hair_color, .9)
+    for side in [-1.0, 1.0]:
+        part(head_root, sph(.043), Vector3(side * .19, .92, .015), skin)
+        part(head_root, sph(.028), Vector3(side * .078, .965, .169), white)
+        part(head_root, sph(.014), Vector3(side * .078, .965, .194), dark)
+        var brow := part(head_root, bx(.075, .018, .018), Vector3(side * .078, 1.015, .17), hair)
+        brow.rotation.z = side * -.12
+    part(head_root, sph(.027), Vector3(0, .91, .205), skin)
+    part(head_root, bx(.075, .012, .012), Vector3(0, .855, .184), dark)
+    # A small hairline and side locks make the generated faces less uniform.
+    part(head_root, sph(.145), Vector3(0, 1.075, -.005), hair).scale = Vector3(1.0, .48, .9)
+    for side in [-1.0, 1.0]:
+        part(head_root, sph(.055), Vector3(side * .16, 1.0, .035), hair)
+
 func mk_player(t: int, r: int):
     if lib != null and mk_model(t, r):
         return
@@ -746,7 +764,9 @@ func mk_player(t: int, r: int):
     hm.radius = .205
     hm.height = .205
     hm.is_hemisphere = true
-    part(b, hm, Vector3(0, .93, -.015), mat(hairs[randi() % 5], .9))
+    var hair_color: Color = hairs[randi() % 5]
+    part(b, hm, Vector3(0, .93, -.015), mat(hair_color, .9))
+    add_procedural_face(b, mk, hair_color)
     var lb := Label3D.new()
     lb.text = str([1, 2, 4, 5, 3, 7, 8, 6, 11, 9, 10][r])
     lb.font_size = 96
@@ -785,28 +805,36 @@ func animate(dt: float):
         p.al.rotation.z = 0
         p.ar.rotation.z = 0
         if p.tk > 0:
-            b.rotation.x = -1.2
-            b.position.y = .34
+            b.rotation.x = -.65 if p.r == 0 else -1.2
+            b.rotation.y = 0.0
+            b.rotation.z = clamp((ball.position.x - n.position.x) * .16, -.72, .72) if p.r == 0 else 0.0
+            b.position.y = .22 if p.r == 0 else .34
             p.hl.rotation.x = -.15
             p.hr.rotation.x = -.15
             p.kl.rotation.x = 0
             p.kr.rotation.x = 0
-            p.al.rotation.x = 1.6
-            p.ar.rotation.x = 1.6
+            p.al.rotation.x = 1.15 if p.r == 0 else 1.6
+            p.ar.rotation.x = 1.15 if p.r == 0 else 1.6
+            p.al.rotation.z = -.7 if p.r == 0 else 0.0
+            p.ar.rotation.z = .7 if p.r == 0 else 0.0
             p.el.rotation.x = 0
             p.er.rotation.x = 0
         elif p.st > 0:
-            b.rotation.x = .45
-            b.position.y = .93
+            b.rotation.x = .25 if p.r == 0 else .45
+            b.rotation.z = clamp((ball.position.x - n.position.x) * .12, -.55, .55) if p.r == 0 else 0.0
+            b.position.y = .48 if p.r == 0 else .93
             p.hl.rotation.x = .3
             p.hr.rotation.x = -.3
             p.kl.rotation.x = .5
             p.kr.rotation.x = .5
-            p.al.rotation.x = -.8
-            p.ar.rotation.x = -.8
+            p.al.rotation.x = -.35 if p.r == 0 else -.8
+            p.ar.rotation.x = -.35 if p.r == 0 else -.8
+            p.al.rotation.z = -.8 if p.r == 0 else 0.0
+            p.ar.rotation.z = .8 if p.r == 0 else 0.0
             p.el.rotation.x = -1.0
             p.er.rotation.x = -1.0
         else:
+            b.rotation.z = 0.0
             var ky: float = clamp((p.ky - .1) / .25, 0.0, 1.0)
             b.rotation.x = .14 * p.sa
             b.position.y = .95 + abs(cos(p.ph)) * .04 * p.sa
@@ -819,8 +847,12 @@ func animate(dt: float):
             p.el.rotation.x = -.45 * (.4 + p.sa)
             p.er.rotation.x = -.45 * (.4 + p.sa)
             if p.r == 0 and own != p and n.position.distance_to(ball.position) < 9:
-                p.al.rotation.z = 1.1
-                p.ar.rotation.z = -1.1
+                var dive_side: float = clamp(ball.position.x - n.position.x, -1.0, 1.0)
+                p.al.rotation.z = 1.1 - dive_side * .35
+                p.ar.rotation.z = -1.1 - dive_side * .35
+                p.al.rotation.x = -1.0
+                p.ar.rotation.x = -1.0
+                b.rotation.z = -dive_side * .12
             if win == p.t:
                 p.al.rotation.x = -3.0
                 p.ar.rotation.x = -3.0
