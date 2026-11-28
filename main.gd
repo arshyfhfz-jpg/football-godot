@@ -370,11 +370,7 @@ func apply_quality_profile():
 
 func cycle_quality():
     quality_level = (quality_level + 1) % 3
-    var saved_settings := ConfigFile.new()
-    saved_settings.set_value("video", "quality", quality_level)
-    var save_error := saved_settings.save(SETTINGS_PATH)
-    if save_error != OK:
-        push_warning("تعذر حفظ إعدادات الجودة: " + str(save_error))
+    save_game_settings()
     apply_quality_profile()
 
 func build_touch_joystick():
@@ -1040,7 +1036,7 @@ func _process(dt: float):
                 menu.visible = true
                 hud.visible = false
                 return
-            if tl <= 0:
+            if tl <= 0 and match_mode != 2:
                 tl = float(match_seconds)
             big.text = ""
             reset()
