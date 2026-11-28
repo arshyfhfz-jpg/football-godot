@@ -24,6 +24,8 @@ var jo := Vector2.ZERO
 var ui_factor := 1.0
 var ui_offset := Vector2.ZERO
 var action_touch_id := -1
+var joy_base: Panel
+var joy_knob: Panel
 var w_shoot := false
 var w_pass := false
 var w_tkl := false
@@ -186,6 +188,7 @@ func _ready():
     hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
     hud.visible = false
     ui.add_child(hud)
+    build_touch_joystick()
     lab = mk_label(Vector2(0, 8), 40)
     big = mk_label(Vector2(0, 300), 90)
     mk_btn("تسديد", Vector2(1080, 520), 150, func(): w_shoot = true)
@@ -246,6 +249,30 @@ func apply_ui_layout():
     for root in [vignette, hud, menu]:
         root.scale = Vector2.ONE * factor
         root.position = offset
+
+func build_touch_joystick():
+    joy_base = Panel.new()
+    joy_base.size = Vector2(150, 150)
+    joy_base.visible = false
+    joy_base.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    var base_style := StyleBoxFlat.new()
+    base_style.bg_color = Color(0.03, 0.08, 0.14, 0.42)
+    base_style.border_color = Color(0.75, 0.85, 1.0, 0.65)
+    base_style.set_border_width_all(3)
+    base_style.set_corner_radius_all(75)
+    joy_base.add_theme_stylebox_override("panel", base_style)
+    hud.add_child(joy_base)
+    joy_knob = Panel.new()
+    joy_knob.size = Vector2(64, 64)
+    joy_knob.visible = false
+    joy_knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    var knob_style := StyleBoxFlat.new()
+    knob_style.bg_color = Color(0.3, 0.65, 0.95, 0.78)
+    knob_style.border_color = Color.WHITE
+    knob_style.set_border_width_all(2)
+    knob_style.set_corner_radius_all(32)
+    joy_knob.add_theme_stylebox_override("panel", knob_style)
+    hud.add_child(joy_knob)
 
 func build_pause_ui():
     pause_panel = Control.new()
