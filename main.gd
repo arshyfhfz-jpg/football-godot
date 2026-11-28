@@ -679,6 +679,7 @@ func ap_has_save(p) -> bool:
     return p.ap.has_animation("save")
 
 func model_anim(p, win: int, s: float):
+    var ap: AnimationPlayer = p.ap
     var want := "idle"
     var spd := 1.0
     if p.sv > 0 and p.r == 0:
@@ -704,7 +705,6 @@ func model_anim(p, win: int, s: float):
     elif s > .6:
         want = "run"
         spd = clamp(s / 5.0, .7, 1.5)
-    var ap: AnimationPlayer = p.ap
     if want == "dive" and not ap.has_animation("dive"):
         want = "slide" if ap.has_animation("slide") else "stumble"
     if want == "save" and not ap.has_animation("save"):
