@@ -1,0 +1,1140 @@
+extends Node3D
+const L := 34.0
+const WD := 20.0
+const GW := 3.6
+const GH := 2.4
+var P: Array = []
+var ball: MeshInstance3D
+var bv := Vector3.ZERO
+var own = null
+var ctl = null
+var cd := 0.0
+var swt := 0.0
+var sc := [0, 0]
+var tl := 90.0
+var kt := 0
+var pause := 0.0
+var lab: Label
+var big: Label
+var ui: CanvasLayer
+var cam: Camera3D
+var joy := Vector2.ZERO
+var jid := -1
+var jo := Vector2.ZERO
+var w_shoot := false
+var w_pass := false
+var w_tkl := false
+var lt := 0
+var msg_t := 0.0
+var stam := 1.0
+var sprint := false
+var pb: ProgressBar
+var card: ColorRect
+var card_t := 0.0
+var half := 1
+var ft := false
+var off_list := []
+var off_t := 0.0
+var off_team := 0
+var sel := [0, 1, 0, 1]
+var form := [0, 0]
+var kit := []
+var playing := false
+var intro := 0.0
+var hud: Control
+var menu: Control
+var mvals := []
+var sw := []
+var dmul := 1.0
+var rec := []
+var replaying := false
+var rp_f := 0.0
+var goal_pend := false
+var bars := []
+var rp_lab: Label
+var lib: AnimationLibrary = null
+var lib_tried := false
+const MODEL_DIR := "res://models/"
+const MODEL_SCALE := 1.0
+const MODEL_YAW := 0.0
+const CLUBS := [
+    {"n": "نسور الرافدين", "a": "c62828", "b": "ffffff", "gk": "ffd600"},
+    {"n": "أسود الجنوب", "a": "1565c0", "b": "ffd600", "gk": "ff7043"},
+    {"n": "صقور الشمال", "a": "ffffff", "b": "2e7d32", "gk": "7b1fa2"},
+    {"n": "فهود الصحراء", "a": "f9a825", "b": "212121", "gk": "00bcd4"},
+    {"n": "ذئاب الجبل", "a": "455a64", "b": "ff7043", "gk": "c6ff00"},
+    {"n": "نمور الخليج", "a": "00838f", "b": "ffffff", "gk": "e91e63"},
+    {"n": "خيول الفرات", "a": "6a1b9a", "b": "fdd835", "gk": "43a047"},
+    {"n": "قروش البحر", "a": "0d47a1", "b": "e0e0e0", "gk": "ff5722"}]
+const FORMS := [
+    {"n": "4-4-2", "x": [-32.5, -20, -20, -20, -20, -9, -9, -9, -9, -2.5, -2.5], "z": [0, -15, -5, 5, 15, -15, -5, 5, 15, -5, 5]},
+    {"n": "4-3-3", "x": [-32.5, -20, -20, -20, -20, -10, -10, -10, -3, -3, -3], "z": [0, -15, -5, 5, 15, -9, 0, 9, -12, 0, 12]},
+    {"n": "3-5-2", "x": [-32.5, -20, -20, -20, -10, -10, -10, -10, -10, -3, -3], "z": [0, -10, 0, 10, -16, -8, 0, 8, 16, -5, 5]}]
+
+func box(pos: Vector3, size: Vector3, col: Color) -> MeshInstance3D:
+    var m := MeshInstance3D.new()
+    var b := BoxMesh.new()
+    b.size = size
+    m.mesh = b
+    m.position = pos
+    var mt := StandardMaterial3D.new()
+    mt.albedo_color = col
+    mt.roughness = 0.9
+    m.material_override = mt
+    add_child(m)
+    return m
+
+func _ready():
+    var env := Environment.new()
+    var sky := Sky.new()
+    sky.sky_material = ProceduralSkyMaterial.new()
+    env.background_mode = Environment.BG_SKY
+    env.sky = sky
+    env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+    env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+    env.glow_enabled = true
+    env.adjustment_enabled = true
+    env.adjustment_contrast = 1.08
+    env.adjustment_saturation = 1.15
+    var we := WorldEnvironment.new()
+    we.environment = env
+    add_child(we)
+    var sun := DirectionalLight3D.new()
+    sun.rotation_degrees = Vector3(-55, -30, 0)
+    sun.shadow_enabled = true
+    sun.directional_shadow_max_distance = 90.0
+    add_child(sun)
+    cam = Camera3D.new()
+    cam.fov = 42
+    cam.position = Vector3(0, 22, 32)
+    add_child(cam)
+    for i in 12:
+        box(Vector3(-L + (i + 0.5) * L / 6.0, -0.05, 0), Vector3(L / 6.0, 0.1, 2 * WD + 4), Color("2e7d32") if i % 2 == 0 else Color("388e3c"))
+    var W := Color.WHITE
+    box(Vector3(0, .02, -WD), Vector3(2 * L, .02, .15), W)
+    box(Vector3(0, .02, WD), Vector3(2 * L, .02, .15), W)
+    box(Vector3(0, .02, 0), Vector3(.15, .02, 2 * WD), W)
+    for s in [-1, 1]:
+        box(Vector3(s * L, .02, 0), Vector3(.15, .02, 2 * WD), W)
+        box(Vector3(s * (L - 8), .02, 0), Vector3(.15, .02, 20), W)
+        box(Vector3(s * (L - 4), .02, -10), Vector3(8, .02, .15), W)
+        box(Vector3(s * (L - 4), .02, 10), Vector3(8, .02, .15), W)
+        for z in [-GW, GW]:
+            box(Vector3(s * L, GH / 2, z), Vector3(.14, GH, .14), W)
+        box(Vector3(s * L, GH, 0), Vector3(.14, .14, 2 * GW), W)
+        box(Vector3(s * (L + 1.8), GH / 2, 0), Vector3(.05, GH, 2 * GW), Color(.8, .8, .8))
+    for i in 28:
+        var a := i * TAU / 28.0
+        var seg := box(Vector3(cos(a) * 5, .02, sin(a) * 5), Vector3(1.2, .02, .15), W)
+        seg.rotation.y = -a - PI / 2
+    var mm := MultiMesh.new()
+    mm.transform_format = MultiMesh.TRANSFORM_3D
+    mm.use_colors = true
+    var bm := BoxMesh.new()
+    bm.size = Vector3(.5, .8, .4)
+    mm.mesh = bm
+    mm.instance_count = 8 * 80
+    var k := 0
+    var pal := [Color.RED, Color.BLUE, Color.WHITE, Color.YELLOW]
+    for i in 8:
+        box(Vector3(0, (1 + i * .9) / 2, -(24 + i * 1.2)), Vector3(124, 1 + i * .9, 1.2), Color("455a64"))
+        for j in 80:
+            mm.set_instance_transform(k, Transform3D(Basis(), Vector3(-60 + j * 1.5, 1 + i * .9 + .4, -(24 + i * 1.2) + .1)))
+            mm.set_instance_color(k, pal[randi() % 4])
+            k += 1
+    var mi := MultiMeshInstance3D.new()
+    mi.multimesh = mm
+    var cm := StandardMaterial3D.new()
+    cm.vertex_color_use_as_albedo = true
+    mi.material_override = cm
+    add_child(mi)
+    ball = MeshInstance3D.new()
+    var sm := SphereMesh.new()
+    sm.radius = .3
+    sm.height = .6
+    ball.mesh = sm
+    add_child(ball)
+    build_teams()
+    ui = CanvasLayer.new()
+    add_child(ui)
+    var vg := TextureRect.new()
+    var gt := GradientTexture2D.new()
+    var gr := Gradient.new()
+    gr.colors = PackedColorArray([Color(0, 0, 0, 0), Color(0, 0, 0, .6)])
+    gr.offsets = PackedFloat32Array([.5, 1.0])
+    gt.gradient = gr
+    gt.fill = GradientTexture2D.FILL_RADIAL
+    gt.fill_from = Vector2(.5, .5)
+    gt.fill_to = Vector2(1.0, .5)
+    gt.width = 256
+    gt.height = 256
+    vg.texture = gt
+    vg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    vg.stretch_mode = TextureRect.STRETCH_SCALE
+    vg.size = Vector2(1280, 720)
+    vg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    ui.add_child(vg)
+    hud = Control.new()
+    hud.size = Vector2(1280, 720)
+    hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    hud.visible = false
+    ui.add_child(hud)
+    lab = mk_label(Vector2(0, 8), 40)
+    big = mk_label(Vector2(0, 300), 90)
+    mk_btn("تسديد", Vector2(1080, 520), 150, func(): w_shoot = true)
+    mk_btn("تمرير", Vector2(900, 560), 130, func(): w_pass = true)
+    mk_btn("ضغط", Vector2(1100, 360), 110, func(): w_tkl = true)
+    var sb := Button.new()
+    sb.text = "ركض"
+    sb.position = Vector2(930, 410)
+    sb.size = Vector2(110, 110)
+    sb.modulate = Color(1, 1, 1, .6)
+    sb.add_theme_font_size_override("font_size", 28)
+    sb.button_down.connect(func(): sprint = true)
+    sb.button_up.connect(func(): sprint = false)
+    hud.add_child(sb)
+    card = ColorRect.new()
+    card.size = Vector2(36, 52)
+    card.position = Vector2(622, 72)
+    card.visible = false
+    hud.add_child(card)
+    for y in [0, 650]:
+        var br := ColorRect.new()
+        br.color = Color.BLACK
+        br.size = Vector2(1280, 70)
+        br.position = Vector2(0, y)
+        br.visible = false
+        hud.add_child(br)
+        bars.append(br)
+    rp_lab = mk_label(Vector2(0, 85), 48)
+    rp_lab.text = "إعادة الهدف"
+    rp_lab.visible = false
+    pb = ProgressBar.new()
+    pb.position = Vector2(40, 24)
+    pb.size = Vector2(260, 16)
+    pb.max_value = 1.0
+    pb.show_percentage = false
+    hud.add_child(pb)
+    build_menu()
+    reset()
+
+func mk_label(pos: Vector2, fs: int) -> Label:
+    var l := Label.new()
+    l.position = pos
+    l.size = Vector2(1280, 100)
+    l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    l.add_theme_font_size_override("font_size", fs)
+    l.add_theme_color_override("font_outline_color", Color.BLACK)
+    l.add_theme_constant_override("outline_size", 8)
+    hud.add_child(l)
+    return l
+
+func mk_btn(txt: String, pos: Vector2, s: float, f: Callable):
+    var b := Button.new()
+    b.text = txt
+    b.position = pos
+    b.size = Vector2(s, s)
+    b.modulate = Color(1, 1, 1, .6)
+    b.add_theme_font_size_override("font_size", 28)
+    b.pressed.connect(f)
+    hud.add_child(b)
+
+var mc := {}
+
+func mat(c: Color, r := .7) -> StandardMaterial3D:
+    var k := c.to_html() + str(r)
+    if not mc.has(k):
+        var m := StandardMaterial3D.new()
+        m.albedo_color = c
+        m.roughness = r
+        mc[k] = m
+    return mc[k]
+
+func part(par: Node3D, mesh: Mesh, pos: Vector3, m: Material) -> MeshInstance3D:
+    var q := MeshInstance3D.new()
+    q.mesh = mesh
+    q.position = pos
+    q.material_override = m
+    par.add_child(q)
+    return q
+
+func cyl(a: float, b: float, h: float) -> CylinderMesh:
+    var c := CylinderMesh.new()
+    c.top_radius = a
+    c.bottom_radius = b
+    c.height = h
+    c.radial_segments = 12
+    c.rings = 1
+    return c
+
+func sph(r: float) -> SphereMesh:
+    var s := SphereMesh.new()
+    s.radius = r
+    s.height = r * 2
+    s.radial_segments = 12
+    s.rings = 6
+    return s
+
+func bx(w: float, h: float, d: float) -> BoxMesh:
+    var m := BoxMesh.new()
+    m.size = Vector3(w, h, d)
+    return m
+
+func pivot(par: Node3D, pos: Vector3) -> Node3D:
+    var n := Node3D.new()
+    n.position = pos
+    par.add_child(n)
+    return n
+
+func find_ap(root: Node) -> AnimationPlayer:
+    var l := root.find_children("*", "AnimationPlayer", true, false)
+    if l.size() > 0:
+        return l[0]
+    return null
+
+func load_lib():
+    if lib_tried:
+        return
+    lib_tried = true
+    if not ResourceLoader.exists(MODEL_DIR + "player.fbx"):
+        return
+    var nl := AnimationLibrary.new()
+    for nm in ["idle", "run", "kick", "slide", "stumble", "cheer"]:
+        var path: String = MODEL_DIR + nm + ".fbx"
+        if not ResourceLoader.exists(path):
+            continue
+        var inst: Node = load(path).instantiate()
+        var ap := find_ap(inst)
+        if ap != null:
+            for an in ap.get_animation_list():
+                if an != "RESET":
+                    var a: Animation = ap.get_animation(an).duplicate()
+                    if nm == "idle" or nm == "run":
+                        a.loop_mode = Animation.LOOP_LINEAR
+                    nl.add_animation(nm, a)
+                    break
+        inst.free()
+    if nl.get_animation_list().size() > 0:
+        lib = nl
+
+func entry(n: Node3D, t: int, r: int) -> Dictionary:
+    var dr := 1.0 if t == 0 else -1.0
+    var X: Array = FORMS[form[t]].x
+    var Z: Array = FORMS[form[t]].z
+    return {"n": n, "t": t, "r": r, "v": Vector3.ZERO, "st": 0.0, "h": 0.0, "cdn": 0.0, "home": Vector3(dr * X[r], 0, Z[r]),
+        "ph": randf() * 6.0, "sa": 0.0, "ky": 0.0, "tk": 0.0, "yc": 0, "cur": ""}
+
+func mk_model(t: int, r: int):
+    var n := Node3D.new()
+    add_child(n)
+    var m: Node3D = load(MODEL_DIR + "player.fbx").instantiate()
+    m.scale = Vector3.ONE * MODEL_SCALE
+    m.rotation.y = MODEL_YAW
+    n.add_child(m)
+    var col: Color = kit[t][2] if r == 0 else kit[t][0]
+    var mt := mat(col, .6)
+    var jm := mat(Color("222222"), .5)
+    for node in m.find_children("*", "MeshInstance3D", true, false):
+        var mi := node as MeshInstance3D
+        for i in mi.mesh.get_surface_count():
+            var sm := mi.mesh.surface_get_material(i)
+            if sm != null and String(sm.resource_name).contains("Joint"):
+                mi.set_surface_override_material(i, jm)
+            else:
+                mi.set_surface_override_material(i, mt)
+    var ap := find_ap(m)
+    if ap == null:
+        ap = AnimationPlayer.new()
+        m.add_child(ap)
+    for ln in ap.get_animation_library_list():
+        ap.remove_animation_library(ln)
+    ap.add_animation_library("", lib)
+    if ap.has_animation("idle"):
+        ap.play("idle")
+    var lb := Label3D.new()
+    lb.text = str([1, 2, 4, 5, 3, 7, 8, 6, 11, 9, 10][r])
+    lb.font_size = 96
+    lb.pixel_size = .004
+    lb.modulate = Color.BLACK if col.get_luminance() > .6 else Color.WHITE
+    lb.position = Vector3(0, 1.35, -.22)
+    lb.rotation.y = PI
+    n.add_child(lb)
+    var d := entry(n, t, r)
+    d["ap"] = ap
+    P.append(d)
+
+func model_anim(p, win: int, s: float):
+    var want := "idle"
+    var spd := 1.0
+    if p.tk > 0:
+        want = "slide"
+    elif p.st > 0:
+        want = "stumble"
+    elif win == p.t:
+        want = "cheer"
+    elif p.ky > 0:
+        want = "kick"
+        spd = 2.2
+    elif s > .6:
+        want = "run"
+        spd = clamp(s / 5.0, .7, 1.5)
+    var ap: AnimationPlayer = p.ap
+    if p.cur != want and ap.has_animation(want):
+        ap.play(want, .15)
+        p.cur = want
+    ap.speed_scale = spd * (.5 if replaying else 1.0)
+    if s < .6 and p.tk <= 0:
+        var d: Vector3 = ball.position - p.n.position
+        p.n.rotation.y = lerp_angle(p.n.rotation.y, atan2(d.x, d.z), .08)
+
+func mk_player(t: int, r: int):
+    if lib != null:
+        mk_model(t, r)
+        return
+    var n := Node3D.new()
+    n.scale = Vector3.ONE * .95
+    add_child(n)
+    var shirt: Color = kit[t][0]
+    var shorts: Color = kit[t][1]
+    if r == 0:
+        shirt = kit[t][2]
+        shorts = Color("212121")
+    var skins := [Color("f1c27d"), Color("e0ac69"), Color("c68642"), Color("8d5524"), Color("ffdbac")]
+    var hairs := [Color("111111"), Color("3b2a1a"), Color("6d4c2a"), Color("222222"), Color("8a6d3b")]
+    var ms := mat(shirt)
+    var mo := mat(shorts)
+    var mk := mat(skins[randi() % 5], .6)
+    var mb := mat(Color("111111"), .5)
+    var b := pivot(n, Vector3(0, .95, 0))
+    var legs := []
+    var arms := []
+    for sg in [1, -1]:
+        var h := pivot(b, Vector3(sg * .14, -.03, 0))
+        part(h, cyl(.105, .085, .46), Vector3(0, -.22, 0), mo)
+        var kn := pivot(h, Vector3(0, -.45, 0))
+        part(kn, cyl(.075, .06, .44), Vector3(0, -.22, 0), ms)
+        part(kn, bx(.11, .08, .27), Vector3(0, -.43, .06), mb)
+        legs.append([h, kn])
+        var a := pivot(b, Vector3(sg * .32, .64, 0))
+        part(a, cyl(.08, .065, .27), Vector3(0, -.13, 0), ms)
+        var e := pivot(a, Vector3(0, -.27, 0))
+        part(e, cyl(.055, .045, .27), Vector3(0, -.13, 0), mk)
+        part(e, sph(.055), Vector3(0, -.29, 0), mk)
+        arms.append([a, e])
+        part(b, sph(.022), Vector3(sg * .07, .95, .185), mb)
+    var sh := part(b, cyl(.25, .27, .26), Vector3(0, .08, 0), mo)
+    sh.scale.z = .72
+    var tor := part(b, cyl(.27, .22, .54), Vector3(0, .46, 0), ms)
+    tor.scale.z = .62
+    part(b, cyl(.06, .07, .1), Vector3(0, .78, 0), mk)
+    var hd := part(b, sph(.2), Vector3(0, .92, 0), mk)
+    hd.scale.y = 1.08
+    var hm := SphereMesh.new()
+    hm.radius = .205
+    hm.height = .205
+    hm.is_hemisphere = true
+    part(b, hm, Vector3(0, .93, -.015), mat(hairs[randi() % 5], .9))
+    var lb := Label3D.new()
+    lb.text = str([1, 2, 4, 5, 3, 7, 8, 6, 11, 9, 10][r])
+    lb.font_size = 96
+    lb.pixel_size = .004
+    lb.modulate = Color.BLACK if shirt.get_luminance() > .6 else Color.WHITE
+    lb.position = Vector3(0, .48, -.19)
+    lb.rotation.y = PI
+    b.add_child(lb)
+    var dr := 1.0 if t == 0 else -1.0
+    var X: Array = FORMS[form[t]].x
+    var Z: Array = FORMS[form[t]].z
+    P.append({"n": n, "t": t, "r": r, "v": Vector3.ZERO, "st": 0.0, "h": 0.0, "cdn": 0.0, "home": Vector3(dr * X[r], 0, Z[r]),
+        "b": b, "hl": legs[0][0], "kl": legs[0][1], "hr": legs[1][0], "kr": legs[1][1],
+        "al": arms[0][0], "el": arms[0][1], "ar": arms[1][0], "er": arms[1][1],
+        "ph": randf() * 6.0, "sa": 0.0, "ky": 0.0, "tk": 0.0, "yc": 0})
+
+func animate(dt: float):
+    var t := Time.get_ticks_msec() * .001
+    var win := -1
+    if pause > 0 and tl > 0:
+        win = 1 - kt
+    for p in P:
+        var n: Node3D = p.n
+        var s: float = p.v.length()
+        p.sa += (min(1.0, s / 6.0) - p.sa) * min(1.0, dt * 8)
+        p.ph += s * dt * 1.7
+        p.ky = max(0.0, p.ky - dt)
+        p.tk = max(0.0, p.tk - dt)
+        if p.has("ap"):
+            model_anim(p, win, s)
+            n.position.y = 0
+            continue
+        var w: float = sin(p.ph) * .9 * p.sa
+        var b: Node3D = p.b
+        var y := 0.0
+        p.al.rotation.z = 0
+        p.ar.rotation.z = 0
+        if p.tk > 0:
+            b.rotation.x = -1.2
+            b.position.y = .34
+            p.hl.rotation.x = -.15
+            p.hr.rotation.x = -.15
+            p.kl.rotation.x = 0
+            p.kr.rotation.x = 0
+            p.al.rotation.x = 1.6
+            p.ar.rotation.x = 1.6
+            p.el.rotation.x = 0
+            p.er.rotation.x = 0
+        elif p.st > 0:
+            b.rotation.x = .45
+            b.position.y = .93
+            p.hl.rotation.x = .3
+            p.hr.rotation.x = -.3
+            p.kl.rotation.x = .5
+            p.kr.rotation.x = .5
+            p.al.rotation.x = -.8
+            p.ar.rotation.x = -.8
+            p.el.rotation.x = -1.0
+            p.er.rotation.x = -1.0
+        else:
+            var ky: float = clamp((p.ky - .1) / .25, 0.0, 1.0)
+            b.rotation.x = .14 * p.sa
+            b.position.y = .95 + abs(cos(p.ph)) * .04 * p.sa
+            p.hl.rotation.x = w
+            p.kl.rotation.x = max(0.0, w) * 1.3
+            p.hr.rotation.x = -w - 1.4 * ky
+            p.kr.rotation.x = .3 if ky > 0 else max(0.0, -w) * 1.3
+            p.al.rotation.x = -w * .9
+            p.ar.rotation.x = w * .9
+            p.el.rotation.x = -.45 * (.4 + p.sa)
+            p.er.rotation.x = -.45 * (.4 + p.sa)
+            if p.r == 0 and own != p and n.position.distance_to(ball.position) < 9:
+                p.al.rotation.z = 1.1
+                p.ar.rotation.z = -1.1
+            if win == p.t:
+                p.al.rotation.x = -3.0
+                p.ar.rotation.x = -3.0
+                y = abs(sin(t * 10.0 + p.r)) * .35
+        n.position.y = y
+        if s < .6 and p.tk <= 0:
+            var d: Vector3 = ball.position - n.position
+            n.rotation.y = lerp_angle(n.rotation.y, atan2(d.x, d.z), min(1.0, dt * 4))
+
+func reset():
+    for p in P:
+        p.n.position = p.home
+        p.v = Vector3.ZERO
+        p.n.rotation.y = PI / 2 if p.t == 0 else -PI / 2
+    var k = null
+    for p in P:
+        if p.t == kt and p.r >= 9:
+            k = p
+    if k == null:
+        for p in P:
+            if p.t == kt and p.r > 0:
+                k = p
+    swt = 0.0
+    card.visible = false
+    off_list = []
+    rec.clear()
+    k.n.position = Vector3(-(1 if kt == 0 else -1) * .9, 0, 0)
+    own = k
+    ctl = null
+    for p in P:
+        if p.t == 0 and p.r >= 9:
+            ctl = p
+    bv = Vector3.ZERO
+
+func _input(e):
+    if replaying and e is InputEventScreenTouch and e.pressed:
+        rp_f = 99999.0
+        return
+    if not playing:
+        return
+    if e is InputEventScreenTouch:
+        if e.pressed and jid == -1 and e.position.x < get_viewport().get_visible_rect().size.x * .5:
+            jid = e.index
+            jo = e.position
+            joy = Vector2.ZERO
+        elif not e.pressed and e.index == jid:
+            jid = -1
+            joy = Vector2.ZERO
+    elif e is InputEventScreenDrag and e.index == jid:
+        joy = ((e.position - jo) / 60.0).limit_length(1.0)
+
+func _process(dt: float):
+    if not playing:
+        var t := Time.get_ticks_msec() * .001
+        cam.position = Vector3(sin(t * .2) * 28, 13, 24 + cos(t * .2) * 6)
+        cam.look_at(Vector3(0, 1.5, 0))
+        animate(dt)
+        return
+    if replaying:
+        do_replay(dt)
+        return
+    if intro > 0:
+        intro -= dt
+        var k := smoothstep(0.0, 1.0, 1.0 - intro / 3.0)
+        cam.position = Vector3(lerp(-44.0, 0.0, k), lerp(9.0, 22.0, k), lerp(26.0, 32.0, k))
+        cam.look_at(Vector3(0, 1.0, 0))
+        animate(dt)
+        if intro <= 0:
+            big.text = ""
+        return
+    if pause > 0:
+        pause -= dt
+        if pause <= 0:
+            if goal_pend and rec.size() > 30:
+                goal_pend = false
+                start_replay()
+                return
+            goal_pend = false
+            if ft:
+                ft = false
+                sc = [0, 0]
+                half = 1
+                kt = 0
+                tl = 90.0
+                big.text = ""
+                playing = false
+                menu.visible = true
+                hud.visible = false
+                return
+            if tl <= 0:
+                tl = 90.0
+            big.text = ""
+            reset()
+        animate(dt)
+        cam_follow(dt)
+        return
+    tl -= dt
+    if tl <= 0:
+        tl = 0
+        if half == 1:
+            half = 2
+            kt = 1
+            big.text = "نهاية الشوط الأول"
+            pause = 3.0
+        else:
+            big.text = "فزت!" if sc[0] > sc[1] else ("خسرت" if sc[0] < sc[1] else "تعادل")
+            ft = true
+            pause = 4.0
+        return
+    cd -= dt
+    swt -= dt
+    off_t -= dt
+    card_t -= dt
+    if card_t <= 0:
+        card.visible = false
+    if off_t <= 0:
+        off_list = []
+    msg_t -= dt
+    if msg_t <= 0 and big.text != "" and pause <= 0:
+        big.text = ""
+    ctl_update()
+    for p in P:
+        if p != ctl:
+            ai(p, dt)
+    move(dt)
+    animate(dt)
+    ball_update(dt)
+    rec_frame()
+    cam_follow(dt)
+    lab.text = "%d - %d    الشوط %d    %d:%02d" % [sc[0], sc[1], half, int(tl) / 60, int(tl) % 60]
+
+func ctl_update():
+    if swt <= 0:
+        var best = null
+        var bd := 1e9
+        if own != null and own.t == 0 and own.r > 0:
+            best = own
+        else:
+            for p in P:
+                if p.t == 0 and p.r > 0:
+                    var d: float = p.n.position.distance_to(ball.position)
+                    if d < bd:
+                        bd = d
+                        best = p
+        if best != null and best != ctl:
+            ctl = best
+            swt = .4
+    var i: Vector2 = (joy + Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")).limit_length(1.0)
+    var spd := 7.0
+    if sprint and stam > 0 and i.length() > .3:
+        spd = 9.2
+        stam = max(0.0, stam - .3 * get_process_delta_time())
+    else:
+        stam = min(1.0, stam + .12 * get_process_delta_time())
+    pb.value = stam
+    ctl.v = Vector3(i.x, 0, i.y) * spd
+    var can: bool = own == ctl or (own == null and ctl.n.position.distance_to(ball.position) < 1.3 and ball.position.y < 1.0)
+    if (w_shoot or Input.is_action_just_pressed("ui_accept")) and can:
+        var dir: Vector3 = Vector3(i.x, 0, i.y) if i.length() > .3 else Vector3(1, 0, -ctl.n.position.z * .05)
+        kick(dir, 18.0, 4.0)
+    if w_pass and can:
+        var m = mate(ctl)
+        if m != null:
+            var dd: float = ctl.n.position.distance_to(m.n.position)
+            kick(m.n.position - ctl.n.position, clamp(dd * 1.3 + 7, 9, 19), 0.0, true)
+            ctl = m
+            swt = .5
+    if w_tkl and own != null and own.t == 1 and ctl.n.position.distance_to(own.n.position) < 2.2:
+        tackle(ctl, own)
+    w_shoot = false
+    w_pass = false
+    w_tkl = false
+
+func kick(dir: Vector3, sp: float, up: float, is_pass := false):
+    dir.y = 0
+    if own != null:
+        own.ky = .35
+        if is_pass:
+            mark_off(own)
+    bv = dir.normalized() * sp + Vector3(0, up, 0)
+    own = null
+    cd = .35
+    ball.position.y = max(ball.position.y, .3)
+
+func mate(p):
+    var best = null
+    var bs := -1e9
+    var dr: float = 1.0 if p.t == 0 else -1.0
+    for q in P:
+        if q.t == p.t and q != p and q.r > 0:
+            var d: float = p.n.position.distance_to(q.n.position)
+            var s: float = (q.n.position.x - p.n.position.x) * dr * .6 - d * .2
+            if s > bs:
+                bs = s
+                best = q
+    return best
+
+func chaser(t: int):
+    var best = null
+    var bd := 1e9
+    for p in P:
+        if p.t == t and p.r > 0 and p != ctl:
+            var d: float = p.n.position.distance_to(ball.position)
+            if d < bd:
+                bd = d
+                best = p
+    return best
+
+func ai(p, dt: float):
+    var dr: float = 1.0 if p.t == 0 else -1.0
+    var pos: Vector3 = p.n.position
+    var tgt: Vector3 = pos
+    var sp := 5.0
+    if p.r == 0:
+        var gx: float = -dr * (L - 1.2)
+        tgt = Vector3(gx + dr * clamp((16 - abs(ball.position.x - gx)) * .18, 0, 2.6), 0, clamp(ball.position.z * .4, -GW, GW))
+        sp = 6.5
+        if own == p:
+            p.h += dt
+            tgt = pos
+            if p.h > 1.0:
+                var m = mate(p)
+                kick(m.n.position - pos, 14.0, 2.0)
+        else:
+            p.h = 0.0
+    else:
+        var mine: bool = own != null and own.t == p.t
+        if own == p:
+            tgt = Vector3(dr * L, 0, 0)
+            sp = 5.2
+            var dg: float = abs(dr * L - pos.x)
+            p.cdn -= dt
+            if p.cdn <= 0:
+                p.cdn = .3 + randf() * .4
+                if dg < 15 and randf() < (.7 if dg < 9 else .35):
+                    kick(Vector3(dr * L - pos.x, 0, randf_range(-GW + 1, GW - 1) - pos.z), 16.0, randf() * 3 + .5)
+                elif randf() < .25:
+                    var m = mate(p)
+                    kick(m.n.position - pos, 13.0, 0.0, true)
+        elif p == chaser(p.t) and not mine:
+            tgt = ball.position
+            sp = 5.9
+            if own != null and own.t != p.t and pos.distance_to(own.n.position) < 1.4 and randf() < dt * 2.2:
+                tackle(p, own)
+        else:
+            var fx: float = p.home.x + ball.position.x * .4 + (dr * 7 if mine else -dr * 2)
+            var fz: float = p.home.z + ball.position.z * .25
+            if mine:
+                fx = dr * min(dr * fx, line_for(p.t) - .5)
+            tgt = Vector3(clamp(fx, -L + 4, L - 4), 0, clamp(fz, -WD + 3, WD - 3))
+    if p.t == 1:
+        sp *= dmul
+    var d: Vector3 = tgt - pos
+    d.y = 0
+    p.v = p.v.lerp(d.normalized() * sp * min(1.0, d.length() / 2.5), min(1.0, dt * 8))
+
+func move(dt: float):
+    for p in P:
+        if p.tk > 0:
+            p.v = Vector3(sin(p.n.rotation.y), 0, cos(p.n.rotation.y)) * 6.0
+        elif p.st > 0:
+            p.st -= dt
+            p.v = Vector3.ZERO
+        var n: Node3D = p.n
+        n.position += p.v * dt
+        n.position.x = clamp(n.position.x, -L + .5, L - .5)
+        n.position.z = clamp(n.position.z, -WD + .5, WD - .5)
+        if p.v.length() > .6:
+            n.rotation.y = lerp_angle(n.rotation.y, atan2(p.v.x, p.v.z), min(1.0, dt * 12))
+    for i in P.size():
+        for j in range(i + 1, P.size()):
+            var a: Node3D = P[i].n
+            var c: Node3D = P[j].n
+            var dv := Vector3(c.position.x - a.position.x, 0, c.position.z - a.position.z)
+            var dl := dv.length()
+            if dl < .9 and dl > .001:
+                var o := dv / dl * (.9 - dl) * .5
+                a.position -= o
+                c.position += o
+
+func line_for(t: int) -> float:
+    var dr: float = 1.0 if t == 0 else -1.0
+    var xs := []
+    for q in P:
+        if q.t != t:
+            xs.append(q.n.position.x * dr)
+    xs.sort()
+    return xs[xs.size() - 2]
+
+func mark_off(k):
+    var dr: float = 1.0 if k.t == 0 else -1.0
+    var line: float = max(line_for(k.t), ball.position.x * dr)
+    off_list = []
+    for q in P:
+        if q.t == k.t and q != k and q.n.position.x * dr > line and q.n.position.x * dr > 0:
+            off_list.append(q)
+    off_team = k.t
+    off_t = 3.0
+
+func check_off(p):
+    if off_t > 0 and p.t == off_team and p in off_list:
+        var pos: Vector3 = p.n.position
+        pos.y = 0
+        off_list = []
+        restart(Vector3(clamp(pos.x, -L + 1, L - 1), 0, clamp(pos.z, -WD + 1, WD - 1)), 1 - p.t, "تسلل!")
+
+func tackle(a, v):
+    var fa := Vector3(sin(a.n.rotation.y), 0, cos(a.n.rotation.y))
+    var fv := Vector3(sin(v.n.rotation.y), 0, cos(v.n.rotation.y))
+    if randf() < (.55 if fa.dot(fv) > .4 else .12):
+        foul(a, v)
+    else:
+        v.st = .9
+        a.tk = .35
+        own = a
+        cd = .3
+
+func foul(a, v):
+    var behind: bool = Vector3(sin(a.n.rotation.y), 0, cos(a.n.rotation.y)).dot(Vector3(sin(v.n.rotation.y), 0, cos(v.n.rotation.y))) > .4
+    var r := randf()
+    var red: bool = a.r != 0 and r < (.1 if behind else .02)
+    var yel: bool = not red and r < (.5 if behind else .2)
+    var txt := "خطأ"
+    if yel:
+        a.yc += 1
+        txt = "خطأ - بطاقة صفراء"
+        if a.yc >= 2 and a.r != 0:
+            red = true
+    if red:
+        txt = "بطاقة حمراء!"
+    card.color = Color.RED if red else Color.YELLOW
+    card.visible = yel or red
+    card_t = 2.2
+    v.st = 1.2
+    var pos: Vector3 = v.n.position
+    pos = Vector3(clamp(pos.x, -L + 1, L - 1), 0, clamp(pos.z, -WD + 1, WD - 1))
+    own = null
+    if red:
+        if ctl == a:
+            ctl = null
+            swt = 0.0
+        P.erase(a)
+        a.n.queue_free()
+    var sx := 1.0 if v.t == 0 else -1.0
+    if pos.x * sx > L - 8 and abs(pos.z) < 10:
+        penalty(sx, v.t)
+    else:
+        restart(pos, v.t, txt)
+
+func penalty(sx: float, team: int):
+    restart(Vector3(sx * (L - 7.0), 0, 0), team, "ضربة جزاء!")
+    own.n.rotation.y = atan2(sx, 0.0)
+    for q in P:
+        if q != own and q.r != 0 and q.n.position.x * sx > L - 12:
+            q.n.position.x = sx * (L - 13.0)
+        if q.t != team and q.r == 0:
+            q.n.position = Vector3(sx * (L - 1.2), 0, 0)
+
+func restart(pos: Vector3, team: int, txt: String, gk := false):
+    var best = null
+    var bd := 1e9
+    for p in P:
+        if p.t == team and ((gk and p.r == 0) or (not gk and p.r > 0)):
+            var d: float = p.n.position.distance_to(pos)
+            if d < bd:
+                bd = d
+                best = p
+    best.n.position = pos
+    best.n.rotation.y = atan2(-pos.x, -pos.z)
+    best.v = Vector3.ZERO
+    own = best
+    bv = Vector3.ZERO
+    cd = .3
+    lt = team
+    big.text = txt
+    msg_t = 1.2
+
+func ball_update(dt: float):
+    if own != null:
+        var n: Node3D = own.n
+        lt = own.t
+        if own.t != off_team:
+            off_list = []
+        var ph: float = own.ph
+        var sa: float = own.sa
+        ball.position = n.position + Vector3(sin(n.rotation.y), 0, cos(n.rotation.y)) * (.75 + sin(ph * 2.0) * .12 * sa) + Vector3(0, .2 + abs(sin(ph)) * .08 * sa, 0)
+        bv = Vector3.ZERO
+        return
+    bv.y -= 22 * dt
+    ball.position += bv * dt
+    if ball.position.y < .2:
+        ball.position.y = .2
+        bv.y = -bv.y * .55 if bv.y < -2 else 0.0
+    var f: float = 1.0 - dt * (.9 if ball.position.y < .22 else .15)
+    bv.x *= f
+    bv.z *= f
+    if abs(ball.position.z) > WD + .3:
+        restart(Vector3(clamp(ball.position.x, -L + 1, L - 1), 0, sign(ball.position.z) * WD), 1 - lt, "رمية تماس")
+        return
+    if abs(ball.position.x) > L:
+        if abs(ball.position.z) < GW and ball.position.y < GH:
+            if abs(ball.position.x) > L + .4:
+                goal(0 if ball.position.x > 0 else 1)
+                return
+        else:
+            var sx: float = sign(ball.position.x)
+            var dfn := 1 if sx > 0 else 0
+            if lt == dfn:
+                restart(Vector3(sx * (L - .5), 0, sign(ball.position.z) * (WD - .5)), 1 - dfn, "ركنية")
+            else:
+                restart(Vector3(sx * (L - 5.5), 0, 0), dfn, "ضربة مرمى", true)
+            return
+    ball.rotation.x += bv.z * dt * 3
+    ball.rotation.z -= bv.x * dt * 3
+    if cd <= 0:
+        var sp := Vector2(bv.x, bv.z).length()
+        for p in P:
+            var gk: bool = p.r == 0
+            var pp: Vector3 = p.n.position
+            if Vector2(pp.x - ball.position.x, pp.z - ball.position.z).length() < (1.3 if gk else 1.0) and ball.position.y < (2.3 if gk else 1.1) and sp < (14.0 if gk else 17.0) and p.st <= 0:
+                own = p
+                check_off(p)
+                break
+
+func goal(t: int):
+    sc[t] += 1
+    big.text = "هدف!" if t == 0 else "هدف للخصم"
+    pause = 2.5
+    goal_pend = true
+    confetti(Vector3(sign(ball.position.x) * L, 2, 0), kit[t][0])
+    kt = 1 - t
+    own = null
+    bv = Vector3.ZERO
+
+func cam_follow(dt: float):
+    var cel: bool = pause > 0 and tl > 0 and not ft
+    var cx: float = clamp(ball.position.x * .8, -22.0, 22.0)
+    cam.fov = lerp(cam.fov, 33.0 if cel else 42.0, min(1.0, dt * 3))
+    var tp := Vector3(cx, 22, 32)
+    if cel:
+        tp = Vector3(ball.position.x * .6, 9, 26)
+    cam.position = cam.position.lerp(tp, min(1.0, dt * 3.5))
+    if cel and pause > 1.6:
+        cam.position += Vector3(randf() - .5, randf() - .5, 0) * .25
+    if cel:
+        cam.look_at(Vector3(ball.position.x * .6, 1.5, 0))
+    else:
+        cam.look_at(Vector3(cam.position.x, 0, 2))
+
+func build_teams():
+    for p in P:
+        p.n.queue_free()
+    P.clear()
+    var A: Dictionary = CLUBS[sel[0]]
+    var B: Dictionary = CLUBS[sel[1]]
+    var ca := Color(A.a)
+    var cb := Color(B.a)
+    var cs := Color(B.b)
+    if ca.distance_to(cb) < .6:
+        cb = Color(B.b)
+        cs = Color(B.a)
+    kit = [[ca, Color(A.b), Color(A.gk)], [cb, cs, Color(B.gk)]]
+    form = [sel[2], randi() % 3]
+    load_lib()
+    for t in 2:
+        for r in 11:
+            mk_player(t, r)
+    ctl = null
+    own = null
+
+func menu_lbl(txt: String, pos: Vector2, size: Vector2, fs: int, col: Color) -> Label:
+    var l := Label.new()
+    l.text = txt
+    l.position = pos
+    l.size = size
+    l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    l.add_theme_font_size_override("font_size", fs)
+    l.add_theme_color_override("font_color", col)
+    menu.add_child(l)
+    return l
+
+func menu_btn(txt: String, pos: Vector2, size: Vector2, f: Callable):
+    var b := Button.new()
+    b.text = txt
+    b.position = pos
+    b.size = size
+    b.add_theme_font_size_override("font_size", 34)
+    b.pressed.connect(f)
+    menu.add_child(b)
+
+func build_menu():
+    menu = Control.new()
+    menu.size = Vector2(1280, 720)
+    ui.add_child(menu)
+    var bg := ColorRect.new()
+    bg.size = Vector2(1280, 720)
+    bg.color = Color(.02, .05, .1, .8)
+    menu.add_child(bg)
+    menu_lbl("كرة القدم 3D", Vector2(0, 30), Vector2(1280, 110), 84, Color("ffd54f"))
+    var titles := ["فريقك", "الخصم", "التشكيلة", "الصعوبة"]
+    for i in 4:
+        var y := 170 + i * 105
+        menu_lbl(titles[i], Vector2(250, y), Vector2(200, 70), 34, Color("90caf9"))
+        menu_btn("<", Vector2(470, y), Vector2(70, 70), func(): chg(i, -1))
+        mvals.append(menu_lbl("", Vector2(550, y), Vector2(320, 70), 34, Color.WHITE))
+        menu_btn(">", Vector2(880, y), Vector2(70, 70), func(): chg(i, 1))
+        if i < 2:
+            var c := ColorRect.new()
+            c.size = Vector2(46, 46)
+            c.position = Vector2(975, y + 12)
+            menu.add_child(c)
+            sw.append(c)
+    menu_btn("ابدأ المباراة", Vector2(480, 600), Vector2(320, 84), start_game)
+    refresh_menu()
+
+func opt_text(i: int) -> String:
+    if i < 2:
+        return CLUBS[sel[i]].n
+    if i == 2:
+        return FORMS[sel[2]].n
+    return ["سهل", "متوسط", "صعب"][sel[3]]
+
+func refresh_menu():
+    for i in 4:
+        mvals[i].text = opt_text(i)
+    sw[0].color = Color(CLUBS[sel[0]].a)
+    sw[1].color = Color(CLUBS[sel[1]].a)
+
+func chg(i: int, d: int):
+    var n := 8 if i < 2 else 3
+    sel[i] = (sel[i] + d + n) % n
+    refresh_menu()
+    build_teams()
+    reset()
+
+func start_game():
+    build_teams()
+    dmul = [.9, 1.0, 1.12][sel[3]]
+    sc = [0, 0]
+    half = 1
+    tl = 90.0
+    kt = 0
+    reset()
+    menu.visible = false
+    hud.visible = true
+    playing = true
+    intro = 3.0
+    big.text = CLUBS[sel[0]].n + "  ×  " + CLUBS[sel[1]].n
+
+func rec_frame():
+    var f := PackedVector3Array()
+    f.append(ball.position)
+    for p in P:
+        f.append(Vector3(p.n.position.x, p.n.position.z, p.n.rotation.y))
+        f.append(Vector3(p.v.x, p.v.z, p.n.position.y))
+    rec.append(f)
+    if rec.size() > 240:
+        rec.pop_front()
+
+func start_replay():
+    replaying = true
+    rp_f = 0.0
+    big.text = ""
+    rp_lab.visible = true
+    for b in bars:
+        b.visible = true
+    for c in hud.get_children():
+        if c is Button:
+            c.visible = false
+
+func do_replay(dt: float):
+    rp_f += dt * 30.0
+    var idx := int(rp_f)
+    if idx >= rec.size():
+        replaying = false
+        rp_lab.visible = false
+        for b in bars:
+            b.visible = false
+        for c in hud.get_children():
+            if c is Button:
+                c.visible = true
+        reset()
+        return
+    var f: PackedVector3Array = rec[idx]
+    ball.position = f[0]
+    var k := 1
+    for p in P:
+        if k + 1 < f.size():
+            var b: Vector3 = f[k + 1]
+            p.v = Vector3(b.x, 0, b.y)
+        k += 2
+    animate(dt * .5)
+    k = 1
+    for p in P:
+        if k + 1 < f.size():
+            var a: Vector3 = f[k]
+            p.n.position = Vector3(a.x, p.n.position.y, a.y)
+            p.n.rotation.y = a.z
+        k += 2
+    rp_lab.modulate.a = .6 + .4 * sin(Time.get_ticks_msec() * .008)
+    var sx: float = sign(rec.back()[0].x)
+    cam.fov = 48
+    cam.position = cam.position.lerp(Vector3(sx * (L - 14), 5, 24), min(1.0, dt * 2))
+    cam.look_at(ball.position + Vector3(0, 1, 0))
+
+func confetti(pos: Vector3, col: Color):
+    for c in [col, Color.WHITE, Color("ffd54f")]:
+        var ps := CPUParticles3D.new()
+        ps.position = pos
+        ps.one_shot = true
+        ps.amount = 70
+        ps.lifetime = 2.6
+        ps.explosiveness = .95
+        ps.direction = Vector3(0, 1, 0)
+        ps.spread = 55.0
+        ps.initial_velocity_min = 6.0
+        ps.initial_velocity_max = 13.0
+        ps.gravity = Vector3(0, -9, 0)
+        var q := QuadMesh.new()
+        q.size = Vector2(.18, .18)
+        var m := StandardMaterial3D.new()
+        m.albedo_color = c
+        m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+        m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+        q.material = m
+        ps.mesh = q
+        add_child(ps)
+        ps.emitting = true
+        get_tree().create_timer(4.0).timeout.connect(ps.queue_free)
