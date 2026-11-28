@@ -5,6 +5,10 @@ const GW := 3.6
 const GH := 2.4
 var P: Array = []
 var ball: MeshInstance3D
+var ball_shadow: MeshInstance3D
+var radar_panel: Panel
+var radar_dots: Array = []
+var radar_ball_dot: ColorRect
 var bv := Vector3.ZERO
 var own = null
 var ctl = null
@@ -253,6 +257,20 @@ func _ready():
     sm.height = .6
     ball.mesh = sm
     add_child(ball)
+    ball_shadow = MeshInstance3D.new()
+    var shadow_mesh := CylinderMesh.new()
+    shadow_mesh.top_radius = .34
+    shadow_mesh.bottom_radius = .34
+    shadow_mesh.height = .012
+    ball_shadow.mesh = shadow_mesh
+    ball_shadow.position.y = .012
+    var shadow_material := StandardMaterial3D.new()
+    shadow_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    shadow_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+    shadow_material.albedo_color = Color(0.015, 0.025, 0.018, .24)
+    shadow_material.no_depth_test = false
+    ball_shadow.material_override = shadow_material
+    add_child(ball_shadow)
     build_teams()
     if mobile_build:
         # Disable shadow casting on every 3D instance for a clean, stable
@@ -289,6 +307,7 @@ func _ready():
     hud.visible = false
     ui.add_child(hud)
     build_touch_joystick()
+    build_match_radar()
     lab = mk_label(Vector2(0, 8), 40)
     big = mk_label(Vector2(0, 300), 90)
     shoot_button = mk_btn("تسديد", Vector2(1080, 520), 150, func(): w_shoot = true)
@@ -337,6 +356,82 @@ func _ready():
     get_viewport().size_changed.connect(apply_ui_layout)
     apply_ui_layout()
     reset()
+
+func build_match_radar():
+    radar_panel = Panel.new()
+    radar_panel.position = Vector2(18, 68)
+    radar_panel.size = Vector2(172, 104)
+    radar_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    var panel_style := StyleBoxFlat.new()
+    panel_style.bg_color = Color(.015, .07, .045, .78)
+    panel_style.border_color = Color(.75, .88, .78, .7)
+    panel_style.set_border_width_all(1)
+    panel_style.set_corner_radius_all(7)
+    radar_panel.add_theme_stylebox_override("panel", panel_style)
+    hud.add_child(radar_panel)
+    var pitch := ColorRect.new()
+    pitch.position = Vector2(8, 8)
+    pitch.size = Vector2(156, 88)
+    pitch.color = Color(.08, .30, .15, .88)
+    pitch.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    radar_panel.add_child(pitch)
+    var halfway := ColorRect.new()
+    halfway.position = Vector2(77, 0)
+    halfway.size = Vector2(1, 88)
+    halfway.color = Color(.78, .9, .8, .65)
+    pitch.add_child(halfway)
+    var center_ring := Panel.new()
+    center_ring.position = Vector2(65, 32)
+    center_ring.size = Vector2(26, 26)
+    center_ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    var ring_style := StyleBoxFlat.new()
+    ring_style.bg_color = Color(0, 0, 0, 0)
+    ring_style.border_color = Color(.78, .9, .8, .65)
+    ring_style.set_border_width_all(1)
+    ring_style.set_corner_radius_all(20)
+    center_ring.add_theme_stylebox_override("panel", ring_style)
+    pitch.add_child(center_ring)
+    for p in P:
+        var dot := ColorRect.new()
+        dot.size = Vector2(4, 4)
+        dot.color = Color("ffca28") if p.t == 0 else Color("ef5350")
+        dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        pitch.add_child(dot)
+        radar_dots.append(dot)
+    radar_ball_dot = ColorRect.new()
+    radar_ball_dot.size = Vector2(5, 5)
+    radar_ball_dot.color = Color.WHITE
+    radar_ball_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    pitch.add_child(radar_ball_dot)
+
+func update_match_radar():
+    if radar_panel == null:
+        return
+    var count: int = min(radar_dots.size(), P.size())
+    for i in count:
+        var p: Dictionary = P[i]
+        if not is_instance_valid(p.n):
+            radar_dots[i].visible = false
+            continue
+        var px: float = clamp((p.n.position.x + L) / (2.0 * L), 0.0, 1.0)
+        var pz: float = clamp((p.n.position.z + WD) / (2.0 * WD), 0.0, 1.0)
+        radar_dots[i].position = Vector2(8.0 + px * 152.0, 8.0 + pz * 84.0)
+        radar_dots[i].visible = true
+    if radar_ball_dot != null:
+        var bx: float = clamp((ball.position.x + L) / (2.0 * L), 0.0, 1.0)
+        var bz: float = clamp((ball.position.z + WD) / (2.0 * WD), 0.0, 1.0)
+        radar_ball_dot.position = Vector2(8.0 + bx * 152.0, 8.0 + bz * 84.0)
+
+func update_ball_shadow():
+    if ball_shadow == null or ball == null:
+        return
+    var height_ratio: float = clamp(ball.position.y / 8.0, 0.0, 1.0)
+    ball_shadow.position = Vector3(ball.position.x, .012, ball.position.z)
+    var shadow_scale: float = lerpf(1.0, .48, height_ratio)
+    ball_shadow.scale = Vector3(shadow_scale, 1.0, shadow_scale)
+    var shadow_material := ball_shadow.material_override as StandardMaterial3D
+    if shadow_material != null:
+        shadow_material.albedo_color.a = lerpf(.24, .07, height_ratio)
 
 func apply_ui_layout():
     if hud == null or menu == null or vignette == null:
@@ -1243,6 +1338,8 @@ func _process(dt: float):
     move(dt)
     animate(dt)
     ball_update(dt)
+    update_ball_shadow()
+    update_match_radar()
     rec_frame()
     cam_follow(dt)
     if match_mode == 2:
