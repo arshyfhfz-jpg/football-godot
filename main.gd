@@ -43,6 +43,9 @@ var playing := false
 var intro := 0.0
 var hud: Control
 var menu: Control
+var vignette: TextureRect
+var pause_panel: Control
+var manual_paused := false
 var mvals := []
 var sw := []
 var dmul := 1.0
@@ -157,7 +160,7 @@ func _ready():
     build_teams()
     ui = CanvasLayer.new()
     add_child(ui)
-    var vg := TextureRect.new()
+    vignette = TextureRect.new()
     var gt := GradientTexture2D.new()
     var gr := Gradient.new()
     gr.colors = PackedColorArray([Color(0, 0, 0, 0), Color(0, 0, 0, .6)])
@@ -168,12 +171,12 @@ func _ready():
     gt.fill_to = Vector2(1.0, .5)
     gt.width = 256
     gt.height = 256
-    vg.texture = gt
-    vg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-    vg.stretch_mode = TextureRect.STRETCH_SCALE
-    vg.size = Vector2(1280, 720)
-    vg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    ui.add_child(vg)
+    vignette.texture = gt
+    vignette.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    vignette.stretch_mode = TextureRect.STRETCH_SCALE
+    vignette.size = Vector2(1280, 720)
+    vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    ui.add_child(vignette)
     hud = Control.new()
     hud.size = Vector2(1280, 720)
     hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -184,6 +187,8 @@ func _ready():
     mk_btn("تسديد", Vector2(1080, 520), 150, func(): w_shoot = true)
     mk_btn("تمرير", Vector2(900, 560), 130, func(): w_pass = true)
     mk_btn("ضغط", Vector2(1100, 360), 110, func(): w_tkl = true)
+    mk_btn("تبديل", Vector2(755, 555), 105, switch_player)
+    mk_btn("Ⅱ", Vector2(1190, 18), 68, pause_game)
     var sb := Button.new()
     sb.text = "ركض"
     sb.position = Vector2(930, 410)
@@ -216,7 +221,93 @@ func _ready():
     pb.show_percentage = false
     hud.add_child(pb)
     build_menu()
+    build_pause_ui()
+    get_viewport().size_changed.connect(apply_ui_layout)
+    apply_ui_layout()
     reset()
+
+func apply_ui_layout():
+    if hud == null or menu == null or vignette == null:
+        return
+    var view_size: Vector2 = get_viewport().get_visible_rect().size
+    if view_size.x <= 0 or view_size.y <= 0:
+        return
+    # Keep the authored 16:9 interface proportional and centered on wide or
+    # compact displays instead of stretching buttons and text independently.
+    var factor: float = min(view_size.x / 1280.0, view_size.y / 720.0)
+    var scaled := Vector2(1280, 720) * factor
+    var offset := (view_size - scaled) * 0.5
+    for root in [vignette, hud, menu]:
+        root.scale = Vector2.ONE * factor
+        root.position = offset
+
+func build_pause_ui():
+    pause_panel = Control.new()
+    pause_panel.size = Vector2(1280, 720)
+    pause_panel.visible = false
+    hud.add_child(pause_panel)
+    var shade := ColorRect.new()
+    shade.size = Vector2(1280, 720)
+    shade.color = Color(0.015, 0.025, 0.05, 0.88)
+    pause_panel.add_child(shade)
+    var title := Label.new()
+    title.text = "إيقاف مؤقت"
+    title.position = Vector2(340, 205)
+    title.size = Vector2(600, 90)
+    title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    title.add_theme_font_size_override("font_size", 58)
+    title.add_theme_color_override("font_color", Color("ffd54f"))
+    pause_panel.add_child(title)
+    var resume := Button.new()
+    resume.text = "متابعة المباراة"
+    resume.position = Vector2(440, 330)
+    resume.size = Vector2(400, 76)
+    resume.add_theme_font_size_override("font_size", 32)
+    resume.pressed.connect(resume_game)
+    pause_panel.add_child(resume)
+    var leave := Button.new()
+    leave.text = "العودة إلى القائمة"
+    leave.position = Vector2(440, 430)
+    leave.size = Vector2(400, 76)
+    leave.add_theme_font_size_override("font_size", 28)
+    leave.pressed.connect(return_to_menu)
+    pause_panel.add_child(leave)
+
+func pause_game():
+    if not playing or replaying or manual_paused:
+        return
+    manual_paused = true
+    pause_panel.visible = true
+
+func resume_game():
+    manual_paused = false
+    if pause_panel != null:
+        pause_panel.visible = false
+
+func return_to_menu():
+    manual_paused = false
+    if pause_panel != null:
+        pause_panel.visible = false
+    playing = false
+    replaying = false
+    hud.visible = false
+    menu.visible = true
+
+func switch_player():
+    if not playing or manual_paused or replaying:
+        return
+    var best = null
+    var best_distance := INF
+    for p in P:
+        if p.t != 0 or p == ctl or p.r == 0 or not is_instance_valid(p.n) or p.n.is_queued_for_deletion():
+            continue
+        var distance: float = p.n.position.distance_to(ball.position)
+        if distance < best_distance:
+            best_distance = distance
+            best = p
+    if best != null:
+        ctl = best
+        swt = 0.9
 
 func mk_label(pos: Vector2, fs: int) -> Label:
     var l := Label.new()
@@ -628,6 +719,12 @@ func ensure_controlled_player():
     swt = 0.4
 
 func _input(e):
+    if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_ESCAPE and playing and not replaying:
+        if manual_paused:
+            resume_game()
+        else:
+            pause_game()
+        return
     if replaying and e is InputEventScreenTouch and e.pressed:
         rp_f = 99999.0
         return
@@ -650,6 +747,8 @@ func _process(dt: float):
         cam.position = Vector3(sin(t * .2) * 28, 13, 24 + cos(t * .2) * 6)
         cam.look_at(Vector3(0, 1.5, 0))
         animate(dt)
+        return
+    if manual_paused:
         return
     if replaying:
         do_replay(dt)
@@ -1180,6 +1279,8 @@ func start_game():
     pause = 0.0
     goal_pend = false
     reset()
+    manual_paused = false
+    pause_panel.visible = false
     menu.visible = false
     hud.visible = true
     playing = true
