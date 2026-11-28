@@ -43,7 +43,18 @@ var ft := false
 var off_list := []
 var off_t := 0.0
 var off_team := 0
-var sel := [0, 1, 0, 1]
+var sel := [0, 1, 0, 1, 0, 0, 0, 0, 1, 0]
+var match_seconds := 90
+var match_mode := 0
+var shoot_button: Button
+var pass_button: Button
+var tackle_button: Button
+var switch_button: Button
+var sprint_button: Button
+var pause_button: Button
+var stadium_name := "الملعب الوطني"
+var stadium_trim: Array = []
+var field_stripes: Array = []
 var form := [0, 0]
 var kit := []
 var playing := false
@@ -117,6 +128,16 @@ func _ready():
     var saved_settings := ConfigFile.new()
     if saved_settings.load(SETTINGS_PATH) == OK:
         quality_level = clampi(int(saved_settings.get_value("video", "quality", quality_level)), 0, 2)
+        for i in range(10):
+            sel[i] = int(saved_settings.get_value("match", "option_" + str(i), sel[i]))
+    sel[0] = posmod(sel[0], CLUBS.size())
+    sel[1] = posmod(sel[1], CLUBS.size())
+    sel[2] = posmod(sel[2], FORMS.size())
+    for i in range(3, 9):
+        sel[i] = posmod(sel[i], 3)
+    sel[9] = posmod(sel[9], 2)
+    match_seconds = [90, 180, 300][sel[6]]
+    match_mode = sel[5]
     game_environment = env
     env.glow_enabled = not mobile_build
     env.adjustment_enabled = true
@@ -135,7 +156,8 @@ func _ready():
     cam.position = Vector3(0, 22, 32)
     add_child(cam)
     for i in 12:
-        box(Vector3(-L + (i + 0.5) * L / 6.0, -0.05, 0), Vector3(L / 6.0, 0.1, 2 * WD + 4), Color("2e7d32") if i % 2 == 0 else Color("388e3c"))
+        var stripe := box(Vector3(-L + (i + 0.5) * L / 6.0, -0.05, 0), Vector3(L / 6.0, 0.1, 2 * WD + 4), Color("2e7d32") if i % 2 == 0 else Color("388e3c"))
+        field_stripes.append(stripe)
     var W := Color.WHITE
     box(Vector3(0, .02, -WD), Vector3(2 * L, .02, .15), W)
     box(Vector3(0, .02, WD), Vector3(2 * L, .02, .15), W)
@@ -202,7 +224,8 @@ func _ready():
                 mm.set_instance_color(k, pal[randi() % pal.size()])
                 k += 1
         # Continuous upper fascia gives each stand a finished stadium edge.
-        box(Vector3(0, 8.2, side * 34.0), Vector3(124, .55, 2.0), Color("263238"))
+        var fascia := box(Vector3(0, 8.2, side * 34.0), Vector3(124, .55, 2.0), Color("263238"))
+        stadium_trim.append(fascia)
     # Four simple floodlight masts frame the stadium without expensive real-time lights.
     for sx in [-1, 1]:
         for sz in [-1, 1]:
@@ -268,21 +291,22 @@ func _ready():
     build_touch_joystick()
     lab = mk_label(Vector2(0, 8), 40)
     big = mk_label(Vector2(0, 300), 90)
-    mk_btn("تسديد", Vector2(1080, 520), 150, func(): w_shoot = true)
-    mk_btn("تمرير", Vector2(900, 560), 130, func(): w_pass = true)
-    mk_btn("ضغط", Vector2(1100, 360), 110, func(): w_tkl = true)
-    mk_btn("تبديل", Vector2(755, 555), 105, switch_player)
-    mk_btn("Ⅱ", Vector2(1190, 18), 68, pause_game)
-    var sb := Button.new()
-    sb.text = "ركض"
-    sb.position = Vector2(930, 410)
-    sb.size = Vector2(110, 110)
-    sb.modulate = Color.WHITE
-    sb.add_theme_font_size_override("font_size", 26)
-    style_button(sb, Color("80cbc4"))
-    sb.button_down.connect(func(): sprint = true)
-    sb.button_up.connect(func(): sprint = false)
-    hud.add_child(sb)
+    shoot_button = mk_btn("تسديد", Vector2(1080, 520), 150, func(): w_shoot = true)
+    pass_button = mk_btn("تمرير", Vector2(900, 560), 130, func(): w_pass = true)
+    tackle_button = mk_btn("ضغط", Vector2(1100, 360), 110, func(): w_tkl = true)
+    switch_button = mk_btn("تبديل", Vector2(755, 555), 105, switch_player)
+    pause_button = mk_btn("Ⅱ", Vector2(1190, 18), 68, pause_game)
+    sprint_button = Button.new()
+    sprint_button.text = "ركض"
+    sprint_button.position = Vector2(930, 410)
+    sprint_button.size = Vector2(110, 110)
+    sprint_button.modulate = Color.WHITE
+    sprint_button.add_theme_font_size_override("font_size", 26)
+    style_button(sprint_button, Color("80cbc4"))
+    sprint_button.button_down.connect(func(): sprint = true)
+    sprint_button.button_up.connect(func(): sprint = false)
+    hud.add_child(sprint_button)
+    apply_control_layout()
     card = ColorRect.new()
     card.size = Vector2(36, 52)
     card.position = Vector2(622, 72)
@@ -308,6 +332,8 @@ func _ready():
     build_menu()
     build_pause_ui()
     apply_quality_profile()
+    apply_stadium_profile()
+    apply_camera_profile()
     get_viewport().size_changed.connect(apply_ui_layout)
     apply_ui_layout()
     reset()
@@ -348,11 +374,7 @@ func apply_quality_profile():
 
 func cycle_quality():
     quality_level = (quality_level + 1) % 3
-    var saved_settings := ConfigFile.new()
-    saved_settings.set_value("video", "quality", quality_level)
-    var save_error := saved_settings.save(SETTINGS_PATH)
-    if save_error != OK:
-        push_warning("تعذر حفظ إعدادات الجودة: " + str(save_error))
+    save_game_settings()
     apply_quality_profile()
 
 func build_touch_joystick():
@@ -491,7 +513,7 @@ func style_button(b: Button, accent: Color = Color("42a5f5")):
     b.add_theme_color_override("font_hover_color", Color("fff3c4"))
     b.add_theme_color_override("font_pressed_color", Color.WHITE)
 
-func mk_btn(txt: String, pos: Vector2, s: float, f: Callable):
+func mk_btn(txt: String, pos: Vector2, s: float, f: Callable) -> Button:
     var b := Button.new()
     b.text = txt
     b.position = pos
@@ -501,6 +523,7 @@ func mk_btn(txt: String, pos: Vector2, s: float, f: Callable):
     style_button(b, Color("64b5f6"))
     b.pressed.connect(f)
     hud.add_child(b)
+    return b
 
 var mc := {}
 
@@ -916,17 +939,17 @@ func _input(e):
             # Track each finger independently so sprint + pass/shoot can be
             # pressed together on mobile instead of blocking the second touch.
             var action := ""
-            if Rect2(Vector2(1190, 18), Vector2(68, 68)).has_point(ui_pos):
+            if pause_button != null and Rect2(pause_button.position, pause_button.size).has_point(ui_pos):
                 action = "pause"
-            elif Rect2(Vector2(1080, 520), Vector2(150, 150)).has_point(ui_pos):
+            elif shoot_button != null and Rect2(shoot_button.position, shoot_button.size).has_point(ui_pos):
                 action = "shoot"
-            elif Rect2(Vector2(900, 560), Vector2(130, 130)).has_point(ui_pos):
+            elif pass_button != null and Rect2(pass_button.position, pass_button.size).has_point(ui_pos):
                 action = "pass"
-            elif Rect2(Vector2(1100, 360), Vector2(110, 110)).has_point(ui_pos):
+            elif tackle_button != null and Rect2(tackle_button.position, tackle_button.size).has_point(ui_pos):
                 action = "tackle"
-            elif Rect2(Vector2(755, 555), Vector2(105, 105)).has_point(ui_pos):
+            elif switch_button != null and Rect2(switch_button.position, switch_button.size).has_point(ui_pos):
                 action = "switch"
-            elif Rect2(Vector2(930, 410), Vector2(110, 110)).has_point(ui_pos):
+            elif sprint_button != null and Rect2(sprint_button.position, sprint_button.size).has_point(ui_pos):
                 action = "sprint"
             if action != "":
                 action_touches[e.index] = action
@@ -1011,32 +1034,33 @@ func _process(dt: float):
                 sc = [0, 0]
                 half = 1
                 kt = 0
-                tl = 90.0
+                tl = float(match_seconds)
                 big.text = ""
                 playing = false
                 menu.visible = true
                 hud.visible = false
                 return
-            if tl <= 0:
-                tl = 90.0
+            if tl <= 0 and match_mode != 2:
+                tl = float(match_seconds)
             big.text = ""
             reset()
         animate(dt)
         cam_follow(dt)
         return
-    tl -= dt
-    if tl <= 0:
-        tl = 0
-        if half == 1:
-            half = 2
-            kt = 1
-            big.text = "نهاية الشوط الأول"
-            pause = 3.0
-        else:
-            big.text = "فزت!" if sc[0] > sc[1] else ("خسرت" if sc[0] < sc[1] else "تعادل")
-            ft = true
-            pause = 4.0
-        return
+    if match_mode != 2:
+        tl -= dt
+        if tl <= 0:
+            tl = 0
+            if half == 1 and match_mode == 0:
+                half = 2
+                kt = 1
+                big.text = "نهاية الشوط الأول"
+                pause = 3.0
+            else:
+                big.text = "فزت!" if sc[0] > sc[1] else ("خسرت" if sc[0] < sc[1] else "تعادل")
+                ft = true
+                pause = 4.0
+            return
     cd -= dt
     swt -= dt
     off_t -= dt
@@ -1063,7 +1087,10 @@ func _process(dt: float):
     ball_update(dt)
     rec_frame()
     cam_follow(dt)
-    lab.text = "%d - %d    الشوط %d    %d:%02d" % [sc[0], sc[1], half, int(tl) / 60, int(tl) % 60]
+    if match_mode == 2:
+        lab.text = "%d - %d    تدريب حر    %s" % [sc[0], sc[1], stadium_name]
+    else:
+        lab.text = "%d - %d    الشوط %d    %d:%02d" % [sc[0], sc[1], half, int(tl) / 60, int(tl) % 60]
 
 func ctl_update(dt: float):
     ensure_controlled_player()
@@ -1505,12 +1532,17 @@ func goal(t: int):
     bv = Vector3.ZERO
 
 func cam_follow(dt: float):
-    var cel: bool = pause > 0 and tl > 0 and not ft
+    var cel: bool = pause > 0 and not ft
     var cx: float = clamp(ball.position.x * .8, -22.0, 22.0)
-    cam.fov = lerp(cam.fov, 33.0 if cel else 42.0, min(1.0, dt * 3))
-    var tp := Vector3(cx, 22, 32)
+    var heights := [22.0, 16.0, 27.0]
+    var distances := [32.0, 25.0, 39.0]
+    var fovs := [42.0, 38.0, 48.0]
+    var zoom := [1.12, 1.0, 0.88][sel[8]]
+    var target_fov: float = fovs[sel[7]]
+    cam.fov = lerp(cam.fov, target_fov - (5.0 if cel else 0.0), min(1.0, dt * 3))
+    var tp := Vector3(cx, heights[sel[7]] * zoom, distances[sel[7]] * zoom)
     if cel:
-        tp = Vector3(ball.position.x * .6, 9, 26)
+        tp = Vector3(ball.position.x * .6, 9.0 * zoom, 26.0 * zoom)
     cam.position = cam.position.lerp(tp, min(1.0, dt * 3.5))
     if cel and pause > 1.6:
         cam.position += Vector3(randf() - .5, randf() - .5, 0) * .25
@@ -1568,63 +1600,174 @@ func build_menu():
     ui.add_child(menu)
     var bg := ColorRect.new()
     bg.size = Vector2(1280, 720)
-    bg.color = Color(.02, .05, .1, .8)
+    bg.color = Color(0.015, 0.035, 0.075, 0.94)
     menu.add_child(bg)
-    menu_lbl("كرة القدم 3D", Vector2(0, 30), Vector2(1280, 110), 84, Color("ffd54f"))
-    var titles := ["فريقك", "الخصم", "التشكيلة", "الصعوبة"]
-    for i in 4:
-        var y := 170 + i * 105
-        menu_lbl(titles[i], Vector2(250, y), Vector2(200, 70), 34, Color("90caf9"))
-        menu_btn("<", Vector2(470, y), Vector2(70, 70), func(): chg(i, -1))
-        mvals.append(menu_lbl("", Vector2(550, y), Vector2(320, 70), 34, Color.WHITE))
-        menu_btn(">", Vector2(880, y), Vector2(70, 70), func(): chg(i, 1))
+    menu_lbl("FOOTBALL 3D", Vector2(0, 18), Vector2(1280, 66), 46, Color("ffd54f"))
+    menu_lbl("مركز المباراة  •  اختر إعداداتك", Vector2(0, 78), Vector2(1280, 42), 24, Color("b0bec5"))
+    var titles := ["فريقك", "الخصم", "التشكيلة", "الصعوبة", "الملعب", "طريقة اللعب", "مدة الشوط", "الكاميرا", "تقريب الكاميرا", "نمط التحكم"]
+    for i in 10:
+        var col := i / 5
+        var row := i % 5
+        var x := 42.0 + col * 620.0
+        var y := 150.0 + row * 78.0
+        menu_lbl(titles[i], Vector2(x, y), Vector2(150, 56), 24, Color("90caf9"))
+        menu_btn("‹", Vector2(x + 154, y + 3), Vector2(48, 50), func(): chg(i, -1))
+        mvals.append(menu_lbl("", Vector2(x + 205, y + 3), Vector2(210, 50), 23, Color.WHITE))
+        menu_btn("›", Vector2(x + 418, y + 3), Vector2(48, 50), func(): chg(i, 1))
         if i < 2:
-            var c := ColorRect.new()
-            c.size = Vector2(46, 46)
-            c.position = Vector2(975, y + 12)
-            menu.add_child(c)
-            sw.append(c)
-    menu_btn("ابدأ المباراة", Vector2(390, 600), Vector2(330, 84), start_game)
+            var swatch := ColorRect.new()
+            swatch.size = Vector2(22, 22)
+            swatch.position = Vector2(x + 470, y + 17)
+            menu.add_child(swatch)
+            sw.append(swatch)
+    menu_btn("ابدأ المباراة", Vector2(380, 570), Vector2(270, 76), start_game)
+    menu_btn("الإعدادات", Vector2(670, 570), Vector2(220, 76), open_settings)
     quality_button = Button.new()
-    quality_button.position = Vector2(770, 610)
-    quality_button.size = Vector2(260, 64)
-    quality_button.add_theme_font_size_override("font_size", 26)
+    quality_button.position = Vector2(900, 578)
+    quality_button.size = Vector2(260, 62)
+    quality_button.add_theme_font_size_override("font_size", 24)
+    style_button(quality_button, Color("80cbc4"))
     quality_button.pressed.connect(cycle_quality)
     menu.add_child(quality_button)
     refresh_menu()
     apply_quality_profile()
 
 func opt_text(i: int) -> String:
-    if i < 2:
-        return CLUBS[sel[i]].n
-    if i == 2:
-        return FORMS[sel[2]].n
-    return ["سهل", "متوسط", "صعب"][sel[3]]
+    match i:
+        0, 1:
+            return CLUBS[sel[i]].n
+        2:
+            return FORMS[sel[2]].n
+        3:
+            return ["سهل", "متوسط", "صعب"][sel[3]]
+        4:
+            return ["الملعب الوطني", "ملعب المدينة", "الملعب الساحلي"][sel[4]]
+        5:
+            return ["مباراة كاملة", "شوط واحد", "تدريب حر"][sel[5]]
+        6:
+            return ["قصير 90 ثانية", "متوسط 3 دقائق", "طويل 5 دقائق"][sel[6]]
+        7:
+            return ["بث تلفزيوني", "كاميرا قريبة", "كاميرا واسعة"][sel[7]]
+        8:
+            return ["تقريب بعيد", "تقريب قياسي", "تقريب قريب"][sel[8]]
+        9:
+            return ["كلاسيكي", "DLS حديث"][sel[9]]
+    return ""
 
 func refresh_menu():
-    for i in 4:
+    for i in 10:
         mvals[i].text = opt_text(i)
     sw[0].color = Color(CLUBS[sel[0]].a)
     sw[1].color = Color(CLUBS[sel[1]].a)
 
+func save_game_settings():
+    var cfg := ConfigFile.new()
+    cfg.set_value("video", "quality", quality_level)
+    for i in 10:
+        cfg.set_value("match", "option_" + str(i), sel[i])
+    var err := cfg.save(SETTINGS_PATH)
+    if err != OK:
+        push_warning("تعذر حفظ الإعدادات: " + str(err))
+
 func chg(i: int, d: int):
-    var n := 8 if i < 2 else 3
-    sel[i] = (sel[i] + d + n) % n
+    var counts := [8, 8, 3, 3, 3, 3, 3, 3, 3, 2]
+    sel[i] = posmod(sel[i] + d, counts[i])
+    match i:
+        0, 1, 2:
+            build_teams()
+            reset()
+        4:
+            apply_stadium_profile()
+        7, 8:
+            apply_camera_profile()
+        9:
+            apply_control_layout()
+    match_seconds = [90, 180, 300][sel[6]]
+    match_mode = sel[5]
     refresh_menu()
-    build_teams()
-    reset()
+    save_game_settings()
+
+func open_settings():
+    var dialog := AcceptDialog.new()
+    dialog.title = "ملخص إعدادات المباراة"
+    dialog.dialog_text = "الملعب: %s\nطريقة اللعب: %s\nمدة الشوط: %s\nالكاميرا: %s\nالتقريب: %s\nالتحكم: %s\nالجودة: %s\n\nيمكن تعديل كل خيار من الأسهم في مركز المباراة، وتُحفظ الاختيارات تلقائياً." % [
+        opt_text(4), opt_text(5), opt_text(6), opt_text(7), opt_text(8), opt_text(9),
+        ["منخفضة", "متوازنة", "عالية"][quality_level]]
+    menu.add_child(dialog)
+    dialog.popup_centered()
+
+func apply_stadium_profile():
+    if game_environment == null or sun_light == null:
+        return
+    var skies := [Color("8bb8dc"), Color("17263f"), Color("e6a36c")]
+    var ambient := [Color("b7c8d8"), Color("59677f"), Color("e3a27a")]
+    var energies := [1.0, 0.48, 0.82]
+    var grass_a := [Color("2e7d32"), Color("164b35"), Color("397b43")]
+    var grass_b := [Color("388e3c"), Color("1d5b40"), Color("4b8c50")]
+    var trim_colors := [Color("263238"), Color("101c2c"), Color("5d4037")]
+    game_environment.background_mode = Environment.BG_COLOR
+    game_environment.background_color = skies[sel[4]]
+    game_environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+    game_environment.ambient_light_color = ambient[sel[4]]
+    sun_light.light_energy = energies[sel[4]]
+    sun_light.rotation_degrees = [Vector3(-55, -30, 0), Vector3(-35, -10, 0), Vector3(-12, 35, 0)][sel[4]]
+    stadium_name = ["الملعب الوطني", "ملعب المدينة", "الملعب الساحلي"][sel[4]]
+    for i in field_stripes.size():
+        field_stripes[i].material_override = mat(grass_a[sel[4]] if i % 2 == 0 else grass_b[sel[4]], .95)
+    for fascia in stadium_trim:
+        fascia.material_override = mat(trim_colors[sel[4]], .72)
+
+func apply_camera_profile():
+    if cam == null:
+        return
+    var heights := [22.0, 16.0, 27.0]
+    var distances := [32.0, 25.0, 39.0]
+    var fovs := [42.0, 38.0, 48.0]
+    var zoom := [1.12, 1.0, 0.88][sel[8]]
+    cam.fov = fovs[sel[7]]
+    cam.position = Vector3(0, heights[sel[7]] * zoom, distances[sel[7]] * zoom)
+
+func apply_control_layout():
+    if shoot_button == null or not is_instance_valid(shoot_button):
+        return
+    if sel[9] == 0:
+        shoot_button.position = Vector2(1080, 520)
+        shoot_button.size = Vector2(150, 150)
+        pass_button.position = Vector2(900, 560)
+        pass_button.size = Vector2(130, 130)
+        tackle_button.position = Vector2(1100, 360)
+        tackle_button.size = Vector2(110, 110)
+        switch_button.position = Vector2(755, 555)
+        switch_button.size = Vector2(105, 105)
+        sprint_button.position = Vector2(930, 410)
+        sprint_button.size = Vector2(110, 110)
+    else:
+        shoot_button.position = Vector2(1090, 510)
+        shoot_button.size = Vector2(135, 135)
+        pass_button.position = Vector2(930, 555)
+        pass_button.size = Vector2(115, 115)
+        tackle_button.position = Vector2(1095, 365)
+        tackle_button.size = Vector2(105, 105)
+        switch_button.position = Vector2(790, 570)
+        switch_button.size = Vector2(95, 95)
+        sprint_button.position = Vector2(945, 415)
+        sprint_button.size = Vector2(100, 100)
 
 func start_game():
     build_teams()
     dmul = [.9, 1.0, 1.12][sel[3]]
+    match_seconds = [90, 180, 300][sel[6]]
+    match_mode = sel[5]
     sc = [0, 0]
     half = 1
-    tl = 90.0
+    tl = -1.0 if match_mode == 2 else float(match_seconds)
     kt = 0
-    # A new match must not inherit the previous match's full-time state.
     ft = false
     pause = 0.0
     goal_pend = false
+    apply_stadium_profile()
+    apply_camera_profile()
+    apply_control_layout()
     reset()
     manual_paused = false
     pause_panel.visible = false
