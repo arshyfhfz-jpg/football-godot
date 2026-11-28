@@ -1366,6 +1366,30 @@ func restart(pos: Vector3, team: int, txt: String, gk := false):
     big.text = txt
     msg_t = 1.2
 
+func collide_goal_frame():
+    # Resolve contact with both posts and the crossbar before goal-line tests.
+    # This prevents the ball passing through the visible goal frame.
+    for side in [-1, 1]:
+        for z in [-GW, GW]:
+            var post_center := Vector3(side * L, GH * .5, z)
+            var post_delta: Vector3 = ball.position - post_center
+            var post_min := .37
+            if post_delta.length_squared() < post_min * post_min:
+                var normal := post_delta.normalized() if post_delta.length_squared() > .0001 else Vector3(-side, 0, 0)
+                ball.position = post_center + normal * post_min
+                var impact: float = bv.dot(normal)
+                if impact < 0.0:
+                    bv -= normal * (1.55 * impact)
+        var bar_center := Vector3(side * L, GH, 0)
+        var bar_delta: Vector3 = ball.position - bar_center
+        var bar_min := .38
+        if bar_delta.length_squared() < bar_min * bar_min:
+            var bar_normal := bar_delta.normalized() if bar_delta.length_squared() > .0001 else Vector3(-side, 0, 0)
+            ball.position = bar_center + bar_normal * bar_min
+            var bar_impact: float = bv.dot(bar_normal)
+            if bar_impact < 0.0:
+                bv -= bar_normal * (1.5 * bar_impact)
+
 func ball_update(dt: float):
     if own != null:
         if not is_instance_valid(own) or not is_instance_valid(own.n) or own.n.is_queued_for_deletion():
@@ -1406,6 +1430,7 @@ func ball_update(dt: float):
         bv.x = horizontal.x
         bv.z = horizontal.y
     bv.y = clamp(bv.y, -24.0, 18.0)
+    collide_goal_frame()
 
     if abs(ball.position.z) > WD + .3:
         restart(Vector3(clamp(ball.position.x, -L + 1, L - 1), 0, sign(ball.position.z) * WD), 1 - lt, "رمية تماس")
