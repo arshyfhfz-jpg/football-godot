@@ -891,16 +891,40 @@ func kick(dir: Vector3, sp: float, up: float, is_pass := false):
     ball.position.y = max(ball.position.y, .3)
 
 func mate(p):
+    if p == null or not is_instance_valid(p.n):
+        return null
     var best = null
-    var bs := -1e9
+    var best_score := -INF
     var dr: float = 1.0 if p.t == 0 else -1.0
+    var offside_line: float = max(line_for(p.t), ball.position.x * dr)
     for q in P:
-        if q.t == p.t and q != p and q.r > 0:
-            var d: float = p.n.position.distance_to(q.n.position)
-            var s: float = (q.n.position.x - p.n.position.x) * dr * .6 - d * .2
-            if s > bs:
-                bs = s
-                best = q
+        if q == p or q.t != p.t or q.r <= 0:
+            continue
+        if not is_instance_valid(q.n) or q.n.is_queued_for_deletion():
+            continue
+        var delta: Vector3 = q.n.position - p.n.position
+        var distance: float = delta.length()
+        if distance < 1.0 or distance > 25.0:
+            continue
+        # Avoid passing to a teammate already beyond the active offside line.
+        var progress: float = q.n.position.x * dr
+        if progress > offside_line + 0.15:
+            continue
+        var nearest_defender := 99.0
+        for opponent in P:
+            if opponent.t == p.t or opponent.r <= 0:
+                continue
+            if not is_instance_valid(opponent.n) or opponent.n.is_queued_for_deletion():
+                continue
+            nearest_defender = min(nearest_defender, q.n.position.distance_to(opponent.n.position))
+        var forward_gain: float = (q.n.position.x - p.n.position.x) * dr
+        var space_bonus: float = min(nearest_defender, 8.0) * 0.55
+        var distance_penalty: float = distance * 0.24
+        var backward_penalty: float = max(0.0, -forward_gain) * 0.8
+        var score: float = forward_gain * 0.9 + space_bonus - distance_penalty - backward_penalty
+        if score > best_score:
+            best_score = score
+            best = q
     return best
 
 func chaser(t: int):
@@ -915,59 +939,80 @@ func chaser(t: int):
     return best
 
 func ai(p, dt: float):
+    if p == null or not is_instance_valid(p.n) or p.n.is_queued_for_deletion():
+        return
     var dr: float = 1.0 if p.t == 0 else -1.0
     var pos: Vector3 = p.n.position
     var tgt: Vector3 = pos
     var sp := 5.0
     if p.r == 0:
         var gx: float = -dr * (L - 1.2)
-        tgt = Vector3(gx + dr * clamp((16 - abs(ball.position.x - gx)) * .18, 0, 2.6), 0, clamp(ball.position.z * .4, -GW, GW))
+        tgt = Vector3(gx + dr * clamp((16.0 - abs(ball.position.x - gx)) * .18, 0.0, 2.6), 0, clamp(ball.position.z * .4, -GW, GW))
         sp = 6.5
         if own == p:
             p.h += dt
             tgt = pos
             if p.h > 1.0:
-                var m = mate(p)
-                if m != null:
-                    kick(m.n.position - pos, 14.0, 2.0)
+                var keeper_outlet = mate(p)
+                if keeper_outlet != null:
+                    kick(keeper_outlet.n.position - pos, 14.0, 2.0, true)
                 else:
                     own = null
                     bv = Vector3(dr * 8.0, 2.0, 0)
         else:
             p.h = 0.0
     else:
-        var mine: bool = own != null and own.t == p.t
+        var mine: bool = own != null and is_instance_valid(own) and own.t == p.t
         if own == p:
-            tgt = Vector3(dr * L, 0, 0)
-            sp = 5.2
-            var dg: float = abs(dr * L - pos.x)
+            tgt = Vector3(dr * (L - 2.0), 0, clamp(-pos.z * .18, -4.0, 4.0))
+            sp = 5.4
+            var goal_distance: float = abs(dr * L - pos.x)
+            var pressure := 99.0
+            for opponent in P:
+                if opponent.t != p.t and opponent.r > 0 and is_instance_valid(opponent.n) and not opponent.n.is_queued_for_deletion():
+                    pressure = min(pressure, pos.distance_to(opponent.n.position))
             p.cdn -= dt
-            if p.cdn <= 0:
-                p.cdn = .3 + randf() * .4
-                if dg < 15 and randf() < (.7 if dg < 9 else .35):
-                    kick(Vector3(dr * L - pos.x, 0, randf_range(-GW + 1, GW - 1) - pos.z), 16.0, randf() * 3 + .5)
-                elif randf() < .25:
-                    var m = mate(p)
-                    if m != null:
-                        kick(m.n.position - pos, 13.0, 0.0, true)
-                    else:
-                        kick(Vector3(dr, 0, 0), 13.0, 0.0)
+            if p.cdn <= 0.0:
+                p.cdn = .28 + randf() * .22
+                var shot_lane: float = abs(pos.z) + abs(ball.position.z - pos.z) * .25
+                var can_shoot: bool = goal_distance < 16.0 and shot_lane < GW + 6.0
+                var receiver = mate(p)
+                if can_shoot and (goal_distance < 10.0 or pressure > 2.8 or receiver == null):
+                    var aim_z: float = clamp(-pos.z * .55 + randf_range(-1.0, 1.0), -GW + .35, GW - .35)
+                    kick(Vector3(dr * L - pos.x, 0, aim_z - pos.z), 17.0 if goal_distance < 10.0 else 15.5, randf_range(1.0, 2.6))
+                elif receiver != null and (pressure < 3.2 or goal_distance > 13.0):
+                    var pass_distance: float = pos.distance_to(receiver.n.position)
+                    kick(receiver.n.position - pos, clamp(pass_distance * 1.15 + 6.0, 10.0, 18.0), 0.0, true)
+                else:
+                    # Carry into open space rather than firing a low-quality random pass.
+                    var lane_z: float = clamp(pos.z * .35 + randf_range(-1.2, 1.2), -WD + 4.0, WD - 4.0)
+                    tgt = Vector3(dr * L, 0, lane_z)
         elif p == chaser(p.t) and not mine:
             tgt = ball.position
-            sp = 5.9
-            if own != null and own.t != p.t and pos.distance_to(own.n.position) < 1.4 and randf() < dt * 2.2:
+            sp = 6.0
+            if own != null and is_instance_valid(own) and own.t != p.t and pos.distance_to(own.n.position) < 1.7 and randf() < dt * 2.5:
                 tackle(p, own)
         else:
-            var fx: float = p.home.x + ball.position.x * .4 + (dr * 7 if mine else -dr * 2)
-            var fz: float = p.home.z + ball.position.z * .25
+            # Support play: spread into lanes and offer a forward passing option.
+            var fx: float = p.home.x + ball.position.x * .34 + (dr * 8.0 if mine else -dr * 2.5)
+            var fz: float = p.home.z * .72 + ball.position.z * .22
             if mine:
-                fx = dr * min(dr * fx, line_for(p.t) - .5)
-            tgt = Vector3(clamp(fx, -L + 4, L - 4), 0, clamp(fz, -WD + 3, WD - 3))
+                var attacking_line: float = line_for(p.t)
+                fx = dr * min(dr * fx, attacking_line - 1.0)
+                if abs(p.home.z) > 8.0:
+                    fz += sign(p.home.z) * 1.8
+            elif own != null and own.t != p.t:
+                # Nearby teammates compact around the ball; distant players retain shape.
+                fz = p.home.z * .65 + ball.position.z * .18
+            tgt = Vector3(clamp(fx, -L + 4.0, L - 4.0), 0, clamp(fz, -WD + 3.0, WD - 3.0))
     if p.t == 1:
         sp *= dmul
     var d: Vector3 = tgt - pos
     d.y = 0
-    p.v = p.v.lerp(d.normalized() * sp * min(1.0, d.length() / 2.5), min(1.0, dt * 8))
+    var desired := Vector3.ZERO
+    if d.length_squared() > 0.01:
+        desired = d.normalized() * sp * min(1.0, d.length() / 2.5)
+    p.v = p.v.lerp(desired, min(1.0, dt * 8.0))
 
 func move(dt: float):
     for p in P:
