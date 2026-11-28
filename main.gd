@@ -21,6 +21,9 @@ var cam: Camera3D
 var joy := Vector2.ZERO
 var jid := -1
 var jo := Vector2.ZERO
+var ui_factor := 1.0
+var ui_offset := Vector2.ZERO
+var action_touch_id := -1
 var w_shoot := false
 var w_pass := false
 var w_tkl := false
@@ -95,7 +98,8 @@ func _ready():
     env.sky = sky
     env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
     env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-    env.glow_enabled = true
+    var mobile_build: bool = OS.has_feature("mobile")
+    env.glow_enabled = not mobile_build
     env.adjustment_enabled = true
     env.adjustment_contrast = 1.08
     env.adjustment_saturation = 1.15
@@ -104,7 +108,7 @@ func _ready():
     add_child(we)
     var sun := DirectionalLight3D.new()
     sun.rotation_degrees = Vector3(-55, -30, 0)
-    sun.shadow_enabled = true
+    sun.shadow_enabled = not mobile_build
     sun.directional_shadow_max_distance = 90.0
     add_child(sun)
     cam = Camera3D.new()
@@ -237,6 +241,8 @@ func apply_ui_layout():
     var factor: float = min(1.0, min(view_size.x / 1280.0, view_size.y / 720.0))
     var scaled := Vector2(1280, 720) * factor
     var offset := (view_size - scaled) * 0.5
+    ui_factor = max(factor, 0.01)
+    ui_offset = offset
     for root in [vignette, hud, menu]:
         root.scale = Vector2.ONE * factor
         root.position = offset
@@ -679,6 +685,8 @@ func reset():
         pb.value = stam
     joy = Vector2.ZERO
     jid = -1
+    action_touch_id = -1
+    sprint = false
     w_shoot = false
     w_pass = false
     w_tkl = false
@@ -733,15 +741,36 @@ func _input(e):
     if not playing:
         return
     if e is InputEventScreenTouch:
-        if e.pressed and jid == -1 and e.position.x < get_viewport().get_visible_rect().size.x * .5:
-            jid = e.index
-            jo = e.position
-            joy = Vector2.ZERO
-        elif not e.pressed and e.index == jid:
-            jid = -1
-            joy = Vector2.ZERO
+        var screen_size: Vector2 = get_viewport().get_visible_rect().size
+        if e.pressed and e.position.x >= screen_size.x * .5:
+            if action_touch_id == -1:
+                action_touch_id = e.index
+                var ui_pos: Vector2 = (e.position - ui_offset) / ui_factor
+                if Rect2(Vector2(1190, 18), Vector2(68, 68)).has_point(ui_pos):
+                    pause_game()
+                elif Rect2(Vector2(1080, 520), Vector2(150, 150)).has_point(ui_pos):
+                    w_shoot = true
+                elif Rect2(Vector2(900, 560), Vector2(130, 130)).has_point(ui_pos):
+                    w_pass = true
+                elif Rect2(Vector2(1100, 360), Vector2(110, 110)).has_point(ui_pos):
+                    w_tkl = true
+                elif Rect2(Vector2(755, 555), Vector2(105, 105)).has_point(ui_pos):
+                    switch_player()
+                elif Rect2(Vector2(930, 410), Vector2(110, 110)).has_point(ui_pos):
+                    sprint = true
+            get_viewport().set_input_as_handled()
+            return
+        elif not e.pressed:
+            if e.index == action_touch_id:
+                action_touch_id = -1
+                sprint = false
+                get_viewport().set_input_as_handled()
+                return
+            if e.index == jid:
+                jid = -1
+                joy = Vector2.ZERO
     elif e is InputEventScreenDrag and e.index == jid:
-        joy = ((e.position - jo) / 60.0).limit_length(1.0)
+        joy = ((e.position - jo) / max(55.0, 70.0 * ui_factor)).limit_length(1.0)
 
 func _process(dt: float):
     if not playing:
@@ -1435,8 +1464,8 @@ func confetti(pos: Vector3, col: Color):
         var ps := CPUParticles3D.new()
         ps.position = pos
         ps.one_shot = true
-        ps.amount = 70
-        ps.lifetime = 2.6
+        ps.amount = 28
+        ps.lifetime = 1.8
         ps.explosiveness = .95
         ps.direction = Vector3(0, 1, 0)
         ps.spread = 55.0
