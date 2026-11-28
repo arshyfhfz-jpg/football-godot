@@ -62,6 +62,12 @@ var bars := []
 var rp_lab: Label
 var lib: AnimationLibrary = null
 var lib_tried := false
+var mobile_build := false
+var quality_level := 1 # 0=Low, 1=Balanced, 2=High
+var crowd_visual: MultiMeshInstance3D
+var game_environment: Environment
+var sun_light: DirectionalLight3D
+var quality_button: Button
 const MODEL_DIR := "res://models/"
 const MODEL_SCALE := 1.0
 const MODEL_YAW := 0.0
@@ -101,7 +107,9 @@ func _ready():
     env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
     env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
     # Android devices (including Realme 7) use the mobile rendering profile.
-    var mobile_build: bool = OS.get_name() == "Android" or OS.has_feature("mobile")
+    mobile_build = OS.get_name() == "Android" or OS.has_feature("mobile")
+    quality_level = 1 if mobile_build else 2
+    game_environment = env
     env.glow_enabled = not mobile_build
     env.adjustment_enabled = true
     env.adjustment_contrast = 1.08
@@ -109,11 +117,11 @@ func _ready():
     var we := WorldEnvironment.new()
     we.environment = env
     add_child(we)
-    var sun := DirectionalLight3D.new()
-    sun.rotation_degrees = Vector3(-55, -30, 0)
-    sun.shadow_enabled = false if mobile_build else true
-    sun.directional_shadow_max_distance = 90.0
-    add_child(sun)
+    sun_light = DirectionalLight3D.new()
+    sun_light.rotation_degrees = Vector3(-55, -30, 0)
+    sun_light.shadow_enabled = false if mobile_build else true
+    sun_light.directional_shadow_max_distance = 90.0
+    add_child(sun_light)
     cam = Camera3D.new()
     cam.fov = 42
     cam.position = Vector3(0, 22, 32)
@@ -143,17 +151,38 @@ func _ready():
     var bm := BoxMesh.new()
     bm.size = Vector3(.5, .8, .4)
     mm.mesh = bm
-    mm.instance_count = 8 * 80
+    # Build matching grandstands on both long sides of the pitch.
+    # MultiMesh keeps the expanded crowd inexpensive to render.
+    mm.instance_count = 2 * 8 * 80
     var k := 0
-    var pal := [Color.RED, Color.BLUE, Color.WHITE, Color.YELLOW]
-    for i in 8:
-        box(Vector3(0, (1 + i * .9) / 2, -(24 + i * 1.2)), Vector3(124, 1 + i * .9, 1.2), Color("455a64"))
-        for j in 80:
-            mm.set_instance_transform(k, Transform3D(Basis(), Vector3(-60 + j * 1.5, 1 + i * .9 + .4, -(24 + i * 1.2) + .1)))
-            mm.set_instance_color(k, pal[randi() % 4])
-            k += 1
+    var pal := [Color("c62828"), Color("1565c0"), Color("eeeeee"), Color("f9a825"), Color("2e7d32")]
+    for side in [-1, 1]:
+        for i in 8:
+            var stand_z: float = side * (24 + i * 1.2)
+            box(Vector3(0, (1 + i * .9) / 2, stand_z), Vector3(124, 1 + i * .9, 1.2), Color("455a64"))
+            for j in 80:
+                mm.set_instance_transform(k, Transform3D(Basis(), Vector3(-60 + j * 1.5, 1 + i * .9 + .4, stand_z + side * .1)))
+                mm.set_instance_color(k, pal[randi() % pal.size()])
+                k += 1
+        # Continuous upper fascia gives each stand a finished stadium edge.
+        box(Vector3(0, 8.2, side * 34.0), Vector3(124, .55, 2.0), Color("263238"))
+    # Four simple floodlight masts frame the stadium without expensive real-time lights.
+    for sx in [-1, 1]:
+        for sz in [-1, 1]:
+            var mast := MeshInstance3D.new()
+            var mast_mesh := CylinderMesh.new()
+            mast_mesh.top_radius = .16
+            mast_mesh.bottom_radius = .24
+            mast_mesh.height = 13.0
+            mast.mesh = mast_mesh
+            mast.position = Vector3(sx * 31.0, 6.5, sz * 25.0)
+            mast.material_override = mat(Color("607d8b"), .55)
+            add_child(mast)
+            var head := box(Vector3(sx * 31.0, 13.1, sz * 25.0), Vector3(2.2, .35, 1.0), Color("eceff1"))
+            head.material_override = mat(Color("eceff1"), .35)
     var mi := MultiMeshInstance3D.new()
     mi.multimesh = mm
+    crowd_visual = mi
     var cm := StandardMaterial3D.new()
     cm.vertex_color_use_as_albedo = true
     mi.material_override = cm
@@ -240,6 +269,7 @@ func _ready():
     hud.add_child(pb)
     build_menu()
     build_pause_ui()
+    apply_quality_profile()
     get_viewport().size_changed.connect(apply_ui_layout)
     apply_ui_layout()
     reset()
@@ -260,6 +290,24 @@ func apply_ui_layout():
     for root in [vignette, hud, menu]:
         root.scale = Vector2.ONE * factor
         root.position = offset
+
+func apply_quality_profile():
+    # The mobile preset deliberately avoids real-time shadows and glow; the
+    # crowd remains a single MultiMesh so visual density costs few draw calls.
+    var high := quality_level >= 2
+    if game_environment != null:
+        game_environment.glow_enabled = high and not mobile_build
+    if sun_light != null:
+        sun_light.shadow_enabled = high and not mobile_build
+    if crowd_visual != null and crowd_visual.multimesh != null:
+        crowd_visual.multimesh.visible_instance_count = 640 if quality_level == 0 else 1280
+    Engine.max_fps = 60
+    if quality_button != null:
+        quality_button.text = "الجودة: " + ["منخفضة", "متوازنة", "عالية"][quality_level]
+
+func cycle_quality():
+    quality_level = (quality_level + 1) % 3
+    apply_quality_profile()
 
 func build_touch_joystick():
     joy_base = Panel.new()
@@ -1420,8 +1468,15 @@ func build_menu():
             c.position = Vector2(975, y + 12)
             menu.add_child(c)
             sw.append(c)
-    menu_btn("ابدأ المباراة", Vector2(480, 600), Vector2(320, 84), start_game)
+    menu_btn("ابدأ المباراة", Vector2(390, 600), Vector2(330, 84), start_game)
+    quality_button = Button.new()
+    quality_button.position = Vector2(770, 610)
+    quality_button.size = Vector2(260, 64)
+    quality_button.add_theme_font_size_override("font_size", 26)
+    quality_button.pressed.connect(cycle_quality)
+    menu.add_child(quality_button)
     refresh_menu()
+    apply_quality_profile()
 
 func opt_text(i: int) -> String:
     if i < 2:
