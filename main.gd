@@ -585,7 +585,7 @@ func load_lib():
     if not ResourceLoader.exists(MODEL_DIR + "player.fbx"):
         return
     var nl := AnimationLibrary.new()
-    for nm in ["idle", "run", "kick", "slide", "stumble", "cheer", "dive", "save"]:
+    for nm in ["idle", "run", "kick", "pass", "header", "volley", "dribble", "slide", "stumble", "cheer", "dive", "save"]:
         var path: String = MODEL_DIR + nm + ".fbx"
         if not ResourceLoader.exists(path):
             continue
@@ -687,11 +687,20 @@ func model_anim(p, win: int, s: float):
         want = "slide"
     elif p.st > 0:
         want = "stumble"
+    elif p.head_t > 0.0:
+        want = "header" if ap.has_animation("header") else "kick"
+        spd = 1.7
+    elif p.kick_t > 0.0:
+        if p.kick_kind == "pass" and ap.has_animation("pass"):
+            want = "pass"
+        else:
+            want = "kick"
+        spd = 2.0
+    elif p.ky > 0:
+        want = "volley" if ap.has_animation("volley") else "kick"
+        spd = 2.2
     elif win == p.t:
         want = "cheer"
-    elif p.ky > 0:
-        want = "kick"
-        spd = 2.2
     elif s > .6:
         want = "run"
         spd = clamp(s / 5.0, .7, 1.5)
@@ -1264,7 +1273,9 @@ func ctl_update(dt: float):
     else:
         stam = min(1.0, stam + .12 * dt)
     pb.value = stam
-    ctl.v = Vector3(i.x, 0, i.y) * spd
+    var desired_control_velocity: Vector3 = Vector3(i.x, 0, i.y) * spd
+    var control_acceleration: float = 38.0 if i.length() > .08 else 52.0
+    ctl.v = ctl.v.move_toward(desired_control_velocity, control_acceleration * dt)
     var can: bool = own == ctl or (own == null and ctl.n.position.distance_to(ball.position) < 1.3 and ball.position.y < 1.0)
     if (w_shoot or Input.is_action_just_pressed("ui_accept")) and can:
         var attack_x := 1.0 if ctl.t == 0 else -1.0
@@ -1276,7 +1287,9 @@ func ctl_update(dt: float):
         var m = mate(ctl)
         if m != null:
             var dd: float = ctl.n.position.distance_to(m.n.position)
-            kick(m.n.position - ctl.n.position, clamp(dd * 1.3 + 7, 9, 19), 0.0, true)
+            var pass_lead_time: float = clamp(dd / 15.0, .12, .48)
+            var pass_target: Vector3 = m.n.position + m.v * pass_lead_time
+            kick(pass_target - ctl.n.position, clamp(dd * 1.3 + 7, 9, 19), 0.0, true)
             ctl = m
             swt = .5
     if w_tkl and own != null and own.t == 1 and ctl.n.position.distance_to(own.n.position) < 2.2:
@@ -1375,7 +1388,8 @@ func ai(p, dt: float):
             if p.h > 1.0:
                 var keeper_outlet = mate(p)
                 if keeper_outlet != null:
-                    kick(keeper_outlet.n.position - pos, 14.0, 2.0, true)
+                    var outlet_lead: float = clamp(pos.distance_to(keeper_outlet.n.position) / 18.0, .12, .4)
+                    kick((keeper_outlet.n.position + keeper_outlet.v * outlet_lead) - pos, 14.0, 2.0, true)
                 else:
                     own = null
                     bv = Vector3(dr * 8.0, 2.0, 0)
@@ -1402,7 +1416,9 @@ func ai(p, dt: float):
                     kick(Vector3(dr * L - pos.x, 0, aim_z - pos.z), 17.0 if goal_distance < 10.0 else 15.5, randf_range(1.0, 2.6))
                 elif receiver != null and (pressure < 3.2 or goal_distance > 13.0):
                     var pass_distance: float = pos.distance_to(receiver.n.position)
-                    kick(receiver.n.position - pos, clamp(pass_distance * 1.15 + 6.0, 10.0, 18.0), 0.0, true)
+                    var lead_time: float = clamp(pass_distance / 17.0, .12, .48)
+                    var receiver_target: Vector3 = receiver.n.position + receiver.v * lead_time
+                    kick(receiver_target - pos, clamp(pass_distance * 1.15 + 6.0, 10.0, 18.0), 0.0, true)
                 else:
                     # Carry into open space rather than firing a low-quality random pass.
                     var lane_z: float = clamp(pos.z * .35 + randf_range(-1.2, 1.2), -WD + 4.0, WD - 4.0)
