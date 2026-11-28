@@ -1171,7 +1171,6 @@ func ball_update(dt: float):
             return
 
     # Frame-rate independent ball motion: gravity, air resistance and rolling drag.
-    var was_airborne: bool = ball.position.y > .24
     bv.y -= 22.0 * dt
     ball.position += bv * dt
     if ball.position.y <= .2:
