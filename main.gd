@@ -10,6 +10,8 @@ var own = null
 var ctl = null
 var cd := 0.0
 var swt := 0.0
+var ai_accumulator := 0.0
+const AI_UPDATE_INTERVAL := 1.0 / 30.0
 var sc := [0, 0]
 var tl := 90.0
 var kt := 0
@@ -338,7 +340,9 @@ func apply_quality_profile():
     if crowd_visual != null and crowd_visual.multimesh != null:
         crowd_visual.multimesh.visible_instance_count = [320, 640, 1280][quality_level]
     # Conservative mobile caps improve frame pacing and reduce thermal spikes.
-    Engine.max_fps = [30, 45, 60][quality_level] if mobile_build else 60
+    # Use a stable 60 Hz target on 60 Hz Android displays. The quality preset
+    # changes scene load (crowd density), not the simulation's frame cadence.
+    Engine.max_fps = 60
     if quality_button != null:
         quality_button.text = "الجودة: " + ["منخفضة", "متوازنة", "عالية"][quality_level]
 
@@ -801,6 +805,7 @@ func animate(dt: float):
             n.rotation.y = lerp_angle(n.rotation.y, atan2(d.x, d.z), min(1.0, dt * 4))
 
 func reset():
+    ai_accumulator = 0.0
     for p in P:
         if not is_instance_valid(p.n):
             continue
@@ -967,6 +972,9 @@ func _input(e):
         get_viewport().set_input_as_handled()
 
 func _process(dt: float):
+    # Clamp large frame spikes so one delayed frame cannot teleport players
+    # or the ball and destabilize touch-driven gameplay.
+    dt = minf(dt, 0.05)
     if not playing:
         var t := Time.get_ticks_msec() * .001
         cam.position = Vector3(sin(t * .2) * 28, 13, 24 + cos(t * .2) * 6)
@@ -1038,9 +1046,15 @@ func _process(dt: float):
     if msg_t <= 0 and big.text != "" and pause <= 0:
         big.text = ""
     ctl_update(dt)
-    for p in P:
-        if p != ctl:
-            ai(p, dt)
+    # Tactical decisions do not need to be recalculated at render frequency.
+    # Run team AI at 30 Hz while player movement and animation continue every frame.
+    ai_accumulator += dt
+    if ai_accumulator >= AI_UPDATE_INTERVAL:
+        var ai_dt: float = minf(ai_accumulator, 0.08)
+        ai_accumulator = 0.0
+        for p in P:
+            if p != ctl:
+                ai(p, ai_dt)
     move(dt)
     animate(dt)
     ball_update(dt)
