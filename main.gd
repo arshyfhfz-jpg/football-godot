@@ -575,6 +575,9 @@ func reset():
     rp_f = 0.0
     goal_pend = false
     sprint = false
+    stam = 1.0
+    if pb != null:
+        pb.value = stam
     joy = Vector2.ZERO
     jid = -1
     w_shoot = false
@@ -958,6 +961,8 @@ func foul(a, v):
 
 func penalty(sx: float, team: int):
     restart(Vector3(sx * (L - 7.0), 0, 0), team, "ضربة جزاء!")
+    if own == null or not is_instance_valid(own.n):
+        return
     own.n.rotation.y = atan2(sx, 0.0)
     for q in P:
         if q != own and q.r != 0 and q.n.position.x * sx > L - 12:
