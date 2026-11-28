@@ -1884,7 +1884,7 @@ func cam_follow(dt: float):
     var heights := [22.0, 16.0, 27.0]
     var distances := [32.0, 25.0, 39.0]
     var fovs := [42.0, 38.0, 48.0]
-    var zoom := [1.12, 1.0, 0.88][sel[8]]
+    var zoom: float = [1.12, 1.0, 0.88][sel[8]]
     var target_fov: float = fovs[sel[7]]
     cam.fov = lerp(cam.fov, target_fov - (5.0 if cel else 0.0), min(1.0, dt * 3))
     var tp := Vector3(cx, heights[sel[7]] * zoom, distances[sel[7]] * zoom)
@@ -2072,7 +2072,7 @@ func apply_camera_profile():
     var heights := [22.0, 16.0, 27.0]
     var distances := [32.0, 25.0, 39.0]
     var fovs := [42.0, 38.0, 48.0]
-    var zoom := [1.12, 1.0, 0.88][sel[8]]
+    var zoom: float = [1.12, 1.0, 0.88][sel[8]]
     cam.fov = fovs[sel[7]]
     cam.position = Vector3(0, heights[sel[7]] * zoom, distances[sel[7]] * zoom)
 
