@@ -737,7 +737,9 @@ func mk_player(t: int, r: int):
     if lib != null and mk_model(t, r):
         return
     var n := Node3D.new()
-    n.scale = Vector3.ONE * .95
+    var height_factor: float = randf_range(.92, 1.08) if r > 0 else randf_range(.98, 1.04)
+    var build_factor: float = randf_range(.92, 1.10)
+    n.scale = Vector3(.95 * build_factor, .95 * height_factor, .95 * build_factor)
     add_child(n)
     var shirt: Color = kit[t][0]
     var shorts: Color = kit[t][1]
@@ -758,29 +760,37 @@ func mk_player(t: int, r: int):
         part(h, cyl(.105, .085, .46), Vector3(0, -.22, 0), mo)
         var kn := pivot(h, Vector3(0, -.45, 0))
         part(kn, cyl(.075, .06, .44), Vector3(0, -.22, 0), ms)
-        part(kn, bx(.11, .08, .27), Vector3(0, -.43, .06), mb)
-        legs.append([h, kn])
+        var ankle := pivot(kn, Vector3(0, -.43, .02))
+        part(ankle, bx(.115, .085, .29), Vector3(0, 0, .07), mb)
+        part(ankle, sph(.055), Vector3(0, .005, .19), mb)
+        legs.append([h, kn, ankle])
         var a := pivot(b, Vector3(sg * .32, .64, 0))
         part(a, cyl(.08, .065, .27), Vector3(0, -.13, 0), ms)
         var e := pivot(a, Vector3(0, -.27, 0))
         part(e, cyl(.055, .045, .27), Vector3(0, -.13, 0), mk)
         part(e, sph(.055), Vector3(0, -.29, 0), mk)
-        arms.append([a, e])
+        var hand := pivot(e, Vector3(0, -.29, 0))
+        part(hand, sph(.065), Vector3(0, -.035, .015), mk)
+        for finger in range(4):
+            part(hand, cyl(.014, .012, .075), Vector3((finger - 1.5) * .025, -.085, .035), mk)
+        arms.append([a, e, hand])
         part(b, sph(.022), Vector3(sg * .07, .95, .185), mb)
     var sh := part(b, cyl(.25, .27, .26), Vector3(0, .08, 0), mo)
     sh.scale.z = .72
     var tor := part(b, cyl(.27, .22, .54), Vector3(0, .46, 0), ms)
     tor.scale.z = .62
-    part(b, cyl(.06, .07, .1), Vector3(0, .78, 0), mk)
-    var hd := part(b, sph(.2), Vector3(0, .92, 0), mk)
+    var neck := pivot(b, Vector3(0, .78, 0))
+    part(neck, cyl(.06, .07, .1), Vector3(0, .02, 0), mk)
+    var head_root := pivot(neck, Vector3(0, .14, 0))
+    var hd := part(head_root, sph(.2), Vector3(0, 0, 0), mk)
     hd.scale.y = 1.08
     var hm := SphereMesh.new()
     hm.radius = .205
     hm.height = .205
     hm.is_hemisphere = true
     var hair_color: Color = hairs[randi() % 5]
-    part(b, hm, Vector3(0, .93, -.015), mat(hair_color, .9))
-    add_procedural_face(b, mk, hair_color)
+    part(head_root, hm, Vector3(0, .01, -.015), mat(hair_color, .9))
+    add_procedural_face(head_root, mk, hair_color)
     var lb := Label3D.new()
     lb.text = str([1, 2, 4, 5, 3, 7, 8, 6, 11, 9, 10][r])
     lb.font_size = 96
@@ -793,8 +803,8 @@ func mk_player(t: int, r: int):
     var X: Array = FORMS[form[t]].x
     var Z: Array = FORMS[form[t]].z
     P.append({"n": n, "t": t, "r": r, "v": Vector3.ZERO, "st": 0.0, "h": 0.0, "cdn": 0.0, "home": Vector3(dr * X[r], 0, Z[r]),
-        "b": b, "hl": legs[0][0], "kl": legs[0][1], "hr": legs[1][0], "kr": legs[1][1],
-        "al": arms[0][0], "el": arms[0][1], "ar": arms[1][0], "er": arms[1][1],
+        "b": b, "head": head_root, "hl": legs[0][0], "kl": legs[0][1], "fl": legs[0][2], "hr": legs[1][0], "kr": legs[1][1], "fr": legs[1][2],
+        "al": arms[0][0], "el": arms[0][1], "wl": arms[0][2], "ar": arms[1][0], "er": arms[1][1], "wr": arms[1][2],
         "ph": randf() * 6.0, "sa": 0.0, "ky": 0.0, "tk": 0.0, "yc": 0,
         "fall_dir": Vector3.ZERO, "slide_dir": Vector3.ZERO, "hit_cd": 0.0, "sv": 0.0, "sd": Vector3.ZERO})
 
@@ -809,12 +819,21 @@ func animate(dt: float):
         p.sa += (min(1.0, s / 6.0) - p.sa) * min(1.0, dt * 8)
         p.ph += s * dt * 1.7
         p.ky = max(0.0, p.ky - dt)
+        p.sv = maxf(0.0, p.sv - dt)
+        if p.has("keeper_catch") and own != p:
+            p.keeper_catch = false
         if p.has("ap"):
             model_anim(p, win, s)
             n.position.y = 0
             continue
         var w: float = sin(p.ph) * .9 * p.sa
         var b: Node3D = p.b
+        p.fl.rotation.x = 0.0
+        p.fr.rotation.x = 0.0
+        p.wl.rotation.x = 0.0
+        p.wr.rotation.x = 0.0
+        p.head.rotation.x = 0.0
+        p.head.rotation.z = 0.0
         var y := 0.0
         p.al.rotation.z = 0
         p.ar.rotation.z = 0
@@ -830,6 +849,10 @@ func animate(dt: float):
             p.ar.rotation.z = .85 - save_side * .45
             p.el.rotation.x = -.65
             p.er.rotation.x = -.65
+            p.wl.rotation.x = -.2
+            p.wr.rotation.x = -.2
+            p.fl.rotation.x = .25
+            p.fr.rotation.x = .25
             p.hl.rotation.x = -.35 * save_blend
             p.hr.rotation.x = -.35 * save_blend
             p.kl.rotation.x = .25 * save_blend
@@ -849,6 +872,10 @@ func animate(dt: float):
             p.ar.rotation.z = .7 if p.r == 0 else 0.0
             p.el.rotation.x = 0
             p.er.rotation.x = 0
+            p.wl.rotation.x = -.15
+            p.wr.rotation.x = -.15
+            p.fl.rotation.x = -.35
+            p.fr.rotation.x = -.35
         elif p.st > 0:
             var fall_progress: float = clamp((1.05 - p.st) / 1.05, 0.0, 1.0)
             var recover: float = smoothstep(.68, 1.0, fall_progress)
@@ -867,6 +894,11 @@ func animate(dt: float):
             p.ar.rotation.z = lerp(.95 * fall_side, 0.0, recover)
             p.el.rotation.x = lerp(-1.1, -.35, recover)
             p.er.rotation.x = lerp(-1.1, -.35, recover)
+            p.wl.rotation.x = lerp(-.5, 0.0, recover)
+            p.wr.rotation.x = lerp(-.5, 0.0, recover)
+            p.fl.rotation.x = lerp(.4, 0.0, recover)
+            p.fr.rotation.x = lerp(.4, 0.0, recover)
+            p.head.rotation.z = fall_side * .2 * down
         else:
             b.rotation.z = 0.0
             var ky: float = clamp((p.ky - .1) / .25, 0.0, 1.0)
@@ -880,6 +912,20 @@ func animate(dt: float):
             p.ar.rotation.x = w * .9
             p.el.rotation.x = -.45 * (.4 + p.sa)
             p.er.rotation.x = -.45 * (.4 + p.sa)
+            p.wl.rotation.x = -.12
+            p.wr.rotation.x = -.12
+            p.fl.rotation.x = maxf(0.0, w) * .35
+            p.fr.rotation.x = maxf(0.0, -w) * .35
+            p.head.rotation.x = clamp(-ball.position.y * .035, -.22, .08)
+            p.head.rotation.y = clamp((ball.position.x - n.position.x) * .025, -.25, .25)
+            if p.has("keeper_catch") and p.keeper_catch and own == p:
+                p.al.rotation.x = -1.2
+                p.ar.rotation.x = -1.2
+                p.el.rotation.x = -1.0
+                p.er.rotation.x = -1.0
+                p.wl.rotation.x = -.65
+                p.wr.rotation.x = -.65
+                p.head.rotation.x = -.12
             if p.r == 0 and own != p and n.position.distance_to(ball.position) < 9:
                 var dive_side: float = clamp(ball.position.x - n.position.x, -1.0, 1.0)
                 p.al.rotation.z = 1.1 - dive_side * .35
@@ -1549,7 +1595,9 @@ func ball_update(dt: float):
                 off_list = []
             var ph: float = own.ph
             var sa: float = own.sa
-            ball.position = n.position + Vector3(sin(n.rotation.y), 0, cos(n.rotation.y)) * (.75 + sin(ph * 2.0) * .12 * sa) + Vector3(0, .2 + abs(sin(ph)) * .08 * sa, 0)
+            var carry_height: float = 1.0 if own.r == 0 and own.has("keeper_catch") and own.keeper_catch else .2 + abs(sin(ph)) * .08 * sa
+            var carry_distance: float = .48 if own.r == 0 and own.has("keeper_catch") and own.keeper_catch else (.75 + sin(ph * 2.0) * .12 * sa)
+            ball.position = n.position + Vector3(sin(n.rotation.y), 0, cos(n.rotation.y)) * carry_distance + Vector3(0, carry_height, 0)
             bv = Vector3.ZERO
             return
 
@@ -1611,7 +1659,9 @@ func ball_update(dt: float):
             var max_height: float = 2.35 if gk else 1.05
             var control_speed: float = 18.0 if gk else 15.5
             var distance: float = Vector2(pp.x - ball.position.x, pp.z - ball.position.z).length()
-            if gk and distance < 1.85 and ball.position.y < 2.8 and sp >= 8.0 and p.sv <= 0.0 and p.st <= 0.0:
+            var keeper_goal_x: float = -L if p.t == 0 else L
+            var in_keeper_area: bool = (ball.position.x - keeper_goal_x) * (-1.0 if p.t == 0 else 1.0) < 18.0 and abs(ball.position.z) < 13.0
+            if gk and in_keeper_area and distance < 1.85 and ball.position.y < 2.8 and sp >= 8.0 and p.sv <= 0.0 and p.st <= 0.0:
                 var save_side: Vector3 = Vector3(ball.position.x - pp.x, 0, ball.position.z - pp.z).normalized()
                 p.sv = .65
                 p.sd = save_side
@@ -1624,6 +1674,9 @@ func ball_update(dt: float):
                 break
             if distance < reach and ball.position.y < max_height and sp < control_speed and p.st <= 0.0:
                 own = p
+                if gk and in_keeper_area and ball.position.y < 2.1:
+                    p.keeper_catch = true
+                    p.sv = .35
                 check_off(p)
                 break
 func goal(t: int):
