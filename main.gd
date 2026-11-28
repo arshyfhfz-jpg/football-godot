@@ -109,7 +109,9 @@ func _ready():
     env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
     # Android devices (including Realme 7) use the mobile rendering profile.
     mobile_build = OS.get_name() == "Android" or OS.has_feature("mobile")
-    quality_level = 1 if mobile_build else 2
+    # Start Android on the stable low-cost preset; users can raise quality
+    # from the menu after checking performance on their device.
+    quality_level = 0 if mobile_build else 2
     var saved_settings := ConfigFile.new()
     if saved_settings.load(SETTINGS_PATH) == OK:
         quality_level = clampi(int(saved_settings.get_value("video", "quality", quality_level)), 0, 2)
@@ -334,7 +336,7 @@ func apply_quality_profile():
     if sun_light != null:
         sun_light.shadow_enabled = high and not mobile_build
     if crowd_visual != null and crowd_visual.multimesh != null:
-        crowd_visual.multimesh.visible_instance_count = 640 if quality_level == 0 else 1280
+        crowd_visual.multimesh.visible_instance_count = [320, 640, 1280][quality_level]
     # Conservative mobile caps improve frame pacing and reduce thermal spikes.
     Engine.max_fps = [30, 45, 60][quality_level] if mobile_build else 60
     if quality_button != null:
@@ -1049,26 +1051,18 @@ func _process(dt: float):
 func ctl_update(dt: float):
     ensure_controlled_player()
     if ctl == null:
-        w_shoot = false
-        w_pass = false
-        w_tkl = false
+        var held_without_player: Array = action_touches.values()
+        if not held_without_player.has("shoot"):
+            w_shoot = false
+        if not held_without_player.has("pass"):
+            w_pass = false
+        if not held_without_player.has("tackle"):
+            w_tkl = false
         sprint = false
         return
-    if swt <= 0:
-        var best = null
-        var bd := 1e9
-        if own != null and own.t == 0 and own.r > 0:
-            best = own
-        else:
-            for p in P:
-                if p.t == 0 and p.r > 0:
-                    var d: float = p.n.position.distance_to(ball.position)
-                    if d < bd:
-                        bd = d
-                        best = p
-        if best != null and best != ctl:
-            ctl = best
-            swt = .4
+    # Keep the selected player under direct user control. Automatic switching
+    # every 0.4 seconds made the joystick appear to control the wrong player.
+    # Player changes now happen only via the switch button or invalid-player recovery.
     var i: Vector2 = (joy + Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")).limit_length(1.0)
     var spd := 7.0
     if sprint and stam > 0 and i.length() > .3:
@@ -1094,9 +1088,15 @@ func ctl_update(dt: float):
             swt = .5
     if w_tkl and own != null and own.t == 1 and ctl.n.position.distance_to(own.n.position) < 2.2:
         tackle(ctl, own)
-    w_shoot = false
-    w_pass = false
-    w_tkl = false
+    # Touch actions stay active for as long as their finger is held.
+    # Mouse/UI clicks remain one-shot because they are not in action_touches.
+    var held_actions: Array = action_touches.values()
+    if not held_actions.has("shoot"):
+        w_shoot = false
+    if not held_actions.has("pass"):
+        w_pass = false
+    if not held_actions.has("tackle"):
+        w_tkl = false
 
 func kick(dir: Vector3, sp: float, up: float, is_pass := false):
     dir.y = 0
