@@ -23,7 +23,7 @@ var jid := -1
 var jo := Vector2.ZERO
 var ui_factor := 1.0
 var ui_offset := Vector2.ZERO
-var action_touch_id := -1
+var action_touches: Dictionary = {}
 var joy_base: Panel
 var joy_knob: Panel
 var w_shoot := false
@@ -712,7 +712,7 @@ func reset():
         pb.value = stam
     joy = Vector2.ZERO
     jid = -1
-    action_touch_id = -1
+    action_touches.clear()
     sprint = false
     w_shoot = false
     w_pass = false
@@ -768,39 +768,53 @@ func _input(e):
     if not playing:
         return
     if e is InputEventScreenTouch:
-        var screen_size: Vector2 = get_viewport().get_visible_rect().size
-        if e.pressed and e.position.x >= screen_size.x * .5:
-            if action_touch_id == -1:
-                action_touch_id = e.index
-                var ui_pos: Vector2 = (e.position - ui_offset) / ui_factor
-                if Rect2(Vector2(1190, 18), Vector2(68, 68)).has_point(ui_pos):
+        var ui_pos: Vector2 = (e.position - ui_offset) / ui_factor
+        if e.pressed:
+            # Track each finger independently so sprint + pass/shoot can be
+            # pressed together on mobile instead of blocking the second touch.
+            var action := ""
+            if Rect2(Vector2(1190, 18), Vector2(68, 68)).has_point(ui_pos):
+                action = "pause"
+            elif Rect2(Vector2(1080, 520), Vector2(150, 150)).has_point(ui_pos):
+                action = "shoot"
+            elif Rect2(Vector2(900, 560), Vector2(130, 130)).has_point(ui_pos):
+                action = "pass"
+            elif Rect2(Vector2(1100, 360), Vector2(110, 110)).has_point(ui_pos):
+                action = "tackle"
+            elif Rect2(Vector2(755, 555), Vector2(105, 105)).has_point(ui_pos):
+                action = "switch"
+            elif Rect2(Vector2(930, 410), Vector2(110, 110)).has_point(ui_pos):
+                action = "sprint"
+            if action != "":
+                action_touches[e.index] = action
+                if action == "pause":
                     pause_game()
-                elif Rect2(Vector2(1080, 520), Vector2(150, 150)).has_point(ui_pos):
+                elif action == "shoot":
                     w_shoot = true
-                elif Rect2(Vector2(900, 560), Vector2(130, 130)).has_point(ui_pos):
+                elif action == "pass":
                     w_pass = true
-                elif Rect2(Vector2(1100, 360), Vector2(110, 110)).has_point(ui_pos):
+                elif action == "tackle":
                     w_tkl = true
-                elif Rect2(Vector2(755, 555), Vector2(105, 105)).has_point(ui_pos):
+                elif action == "switch":
                     switch_player()
-                elif Rect2(Vector2(930, 410), Vector2(110, 110)).has_point(ui_pos):
+                elif action == "sprint":
                     sprint = true
-            get_viewport().set_input_as_handled()
-            return
-        elif e.pressed and e.position.x < screen_size.x * .5 and jid == -1:
-            jid = e.index
-            jo = (e.position - ui_offset) / ui_factor
-            joy = Vector2.ZERO
-            joy_base.position = jo - Vector2(75, 75)
-            joy_knob.position = jo - Vector2(32, 32)
-            joy_base.visible = true
-            joy_knob.visible = true
-            get_viewport().set_input_as_handled()
-            return
-        elif not e.pressed:
-            if e.index == action_touch_id:
-                action_touch_id = -1
-                sprint = false
+                get_viewport().set_input_as_handled()
+                return
+            if ui_pos.x < 640.0 and jid == -1:
+                jid = e.index
+                jo = ui_pos
+                joy = Vector2.ZERO
+                joy_base.position = jo - Vector2(75, 75)
+                joy_knob.position = jo - Vector2(32, 32)
+                joy_base.visible = true
+                joy_knob.visible = true
+                get_viewport().set_input_as_handled()
+                return
+        else:
+            if action_touches.has(e.index):
+                action_touches.erase(e.index)
+                sprint = action_touches.values().has("sprint")
                 get_viewport().set_input_as_handled()
                 return
             if e.index == jid:
