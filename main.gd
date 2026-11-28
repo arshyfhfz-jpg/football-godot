@@ -617,7 +617,8 @@ func entry(n: Node3D, t: int, r: int) -> Dictionary:
     var Z: Array = FORMS[form[t]].z
     return {"n": n, "t": t, "r": r, "v": Vector3.ZERO, "st": 0.0, "h": 0.0, "cdn": 0.0, "home": Vector3(dr * X[r], 0, Z[r]),
         "ph": randf() * 6.0, "sa": 0.0, "ky": 0.0, "tk": 0.0, "yc": 0, "cur": "",
-        "fall_dir": Vector3.ZERO, "slide_dir": Vector3.ZERO, "hit_cd": 0.0, "sv": 0.0, "sd": Vector3.ZERO}
+        "fall_dir": Vector3.ZERO, "slide_dir": Vector3.ZERO, "hit_cd": 0.0, "sv": 0.0, "sd": Vector3.ZERO,
+        "head_t": 0.0, "dribble_t": 0.0, "keeper_catch": false}
 
 func mk_model(t: int, r: int) -> bool:
     var packed: PackedScene = load(MODEL_DIR + "player.fbx") as PackedScene
@@ -820,6 +821,8 @@ func animate(dt: float):
         p.ph += s * dt * 1.7
         p.ky = max(0.0, p.ky - dt)
         p.sv = maxf(0.0, p.sv - dt)
+        p.head_t = maxf(0.0, p.head_t - dt)
+        p.dribble_t = lerpf(p.dribble_t, 1.0 if own == p and s > .5 else 0.0, minf(1.0, dt * 7.0))
         if p.has("keeper_catch") and own != p:
             p.keeper_catch = false
         if p.has("ap"):
@@ -918,6 +921,19 @@ func animate(dt: float):
             p.fr.rotation.x = maxf(0.0, -w) * .35
             p.head.rotation.x = clamp(-ball.position.y * .035, -.22, .08)
             p.head.rotation.y = clamp((ball.position.x - n.position.x) * .025, -.25, .25)
+            if p.head_t > 0.0:
+                var header_blend: float = clamp(p.head_t / .4, 0.0, 1.0)
+                p.head.rotation.x = -.32 * header_blend
+                p.b.rotation.x = -.12 * header_blend
+                p.al.rotation.x = -.65 * header_blend
+                p.ar.rotation.x = -.65 * header_blend
+            if p.dribble_t > .05:
+                var dribble_phase: float = sin(p.ph * 2.8)
+                p.b.rotation.z += .08 * dribble_phase * p.dribble_t
+                p.fl.rotation.x += maxf(0.0, dribble_phase) * .45 * p.dribble_t
+                p.fr.rotation.x += maxf(0.0, -dribble_phase) * .45 * p.dribble_t
+                p.wl.rotation.z = -.12 * p.dribble_t
+                p.wr.rotation.z = .12 * p.dribble_t
             if p.has("keeper_catch") and p.keeper_catch and own == p:
                 p.al.rotation.x = -1.2
                 p.ar.rotation.x = -1.2
@@ -1402,6 +1418,17 @@ func move(dt: float):
             p.st = maxf(0.0, p.st - dt)
             p.v = Vector3.ZERO
         var n: Node3D = p.n
+        # Goalkeeper positioning: anticipate the ball crossing the goal plane,
+        # but keep the keeper inside a compact, mobile-friendly goal area.
+        if p.r == 0 and own != p and p.st <= 0.0 and p.sv <= 0.0:
+            var goal_x: float = -L if p.t == 0 else L
+            var toward_goal: bool = (p.t == 0 and bv.x < -0.5) or (p.t == 1 and bv.x > 0.5)
+            if toward_goal and (ball.position.x - goal_x) * (-1.0 if p.t == 0 else 1.0) < 24.0:
+                var time_to_line: float = clamp((goal_x - ball.position.x) / bv.x, 0.0, 1.25)
+                var predicted_z: float = clamp(ball.position.z + bv.z * time_to_line, -GW * .82, GW * .82)
+                var keeper_home_x: float = goal_x + (1.25 if p.t == 0 else -1.25)
+                n.position.x = move_toward(n.position.x, keeper_home_x, dt * 2.8)
+                n.position.z = move_toward(n.position.z, predicted_z, dt * 5.0)
         n.position += p.v * dt
         n.position.x = clamp(n.position.x, -L + .5, L - .5)
         n.position.z = clamp(n.position.z, -WD + .5, WD - .5)
@@ -1660,6 +1687,15 @@ func ball_update(dt: float):
             var control_speed: float = 18.0 if gk else 15.5
             var distance: float = Vector2(pp.x - ball.position.x, pp.z - ball.position.z).length()
             var keeper_goal_x: float = -L if p.t == 0 else L
+            # Aerial contact uses the head joint and redirects the ball forward.
+            if not gk and distance < 1.05 and ball.position.y >= 1.25 and ball.position.y <= 2.35 and sp > 2.0 and p.st <= 0.0:
+                p.head_t = .4
+                var attack_dir: float = 1.0 if p.t == 0 else -1.0
+                var header_dir := Vector3(attack_dir, .12, clamp(-ball.position.z * .035, -.35, .35)).normalized()
+                bv = header_dir * clamp(sp * .82, 4.0, 11.0) + Vector3(0, 1.0, 0)
+                own = null
+                cd = .28
+                break
             var in_keeper_area: bool = (ball.position.x - keeper_goal_x) * (-1.0 if p.t == 0 else 1.0) < 18.0 and abs(ball.position.z) < 13.0
             if gk and in_keeper_area and distance < 1.85 and ball.position.y < 2.8 and sp >= 8.0 and p.sv <= 0.0 and p.st <= 0.0:
                 var save_side: Vector3 = Vector3(ball.position.x - pp.x, 0, ball.position.z - pp.z).normalized()
@@ -1691,7 +1727,9 @@ func goal(t: int):
 
 func cam_follow(dt: float):
     var cel: bool = pause > 0 and not ft
-    var cx: float = clamp(ball.position.x * .8, -22.0, 22.0)
+    var lead_time: float = .28 if not cel else .08
+    var predicted_ball: Vector3 = ball.position + bv * lead_time
+    var cx: float = clamp(lerp(ball.position.x, predicted_ball.x, .35) * .8, -22.0, 22.0)
     var heights := [22.0, 16.0, 27.0]
     var distances := [32.0, 25.0, 39.0]
     var fovs := [42.0, 38.0, 48.0]
@@ -1701,13 +1739,15 @@ func cam_follow(dt: float):
     var tp := Vector3(cx, heights[sel[7]] * zoom, distances[sel[7]] * zoom)
     if cel:
         tp = Vector3(ball.position.x * .6, 9.0 * zoom, 26.0 * zoom)
-    cam.position = cam.position.lerp(tp, min(1.0, dt * 3.5))
+    var camera_smooth: float = 1.0 - exp(-dt * 3.2)
+    cam.position = cam.position.lerp(tp, camera_smooth)
     if cel and pause > 1.6:
         cam.position += Vector3(randf() - .5, randf() - .5, 0) * .25
     if cel:
         cam.look_at(Vector3(ball.position.x * .6, 1.5, 0))
     else:
-        cam.look_at(Vector3(cam.position.x, 0, 2))
+        var look_target := Vector3(lerp(cam.position.x, predicted_ball.x, .22), clamp(predicted_ball.y * .18, .0, 1.2), lerp(2.0, predicted_ball.z, .18))
+        cam.look_at(look_target)
 
 func build_teams():
     for p in P:
