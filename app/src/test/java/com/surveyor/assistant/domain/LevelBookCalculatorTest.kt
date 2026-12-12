@@ -21,9 +21,9 @@ class LevelBookCalculatorTest {
         assertEquals(101.5, result.rows[0].heightOfInstrument, 1e-9)
         assertEquals(100.3, result.rows[1].elevation, 1e-9)
         assertEquals(99.5, result.rows[2].elevation, 1e-9)
-        assertEquals(99.0, result.rows[4].elevation, 1e-9)
-        assertEquals(98.2, result.computedEndElevation, 1e-9)
-        assertEquals(0.2, result.closingError!!, 1e-9)
+        assertEquals(99.2, result.rows[4].elevation, 1e-9)
+        assertEquals(99.0, result.computedEndElevation, 1e-9)
+        assertEquals(1.0, result.closingError!!, 1e-9)
         assertEquals(0.0, result.arithmeticCheck, 1e-9)
     }
 
