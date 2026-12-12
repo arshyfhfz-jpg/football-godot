@@ -51,10 +51,18 @@ class MainActivity : Activity() {
         listOf("المشاريع", "دفتر الحقل", "المسافة", "المساحة", "المناسيب", "GPS").forEachIndexed { i, title ->
             nav.addView(Button(this).apply {
                 text = title; textSize = 12f; isAllCaps = false; setTextColor(green)
-                setOnClickListener {\n                    when (i) {\n                        0 -> startActivity(android.content.Intent(this@MainActivity, ProjectsActivity::class.java))\n                        1 -> startActivity(android.content.Intent(this@MainActivity, FieldBookActivity::class.java))\n                        else -> showTool(i - 2)\n                    }\n                }
-            }, LinearLayout.LayoutParams(0, dp(48), 1f))
+                setOnClickListener {
+                    when (i) {
+                        0 -> startActivity(android.content.Intent(this@MainActivity, ProjectsActivity::class.java))
+                        1 -> startActivity(android.content.Intent(this@MainActivity, FieldBookActivity::class.java))
+                        else -> showTool(i - 2)
+                    }
+                }
+            }, LinearLayout.LayoutParams(dp(104), dp(48)))
         }
-        root.addView(nav)
+        val navScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        navScroll.addView(nav)
+        root.addView(navScroll)
         val scroll = ScrollView(this)
         content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
