@@ -41,20 +41,28 @@ class MainActivity : Activity() {
             setBackgroundColor(dark)
         }
         header.addView(label("مساعد المسّاح", 25, Color.WHITE, true))
-        header.addView(label("أدوات مساحية ميدانية • الإصدار 0.1", 13, Color.rgb(190, 218, 209), false))
+        header.addView(label("أدوات مساحية ميدانية • الإصدار 0.3", 13, Color.rgb(190, 218, 209), false))
         root.addView(header)
         val nav = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(8), dp(8), dp(8), dp(8))
             setBackgroundColor(Color.WHITE)
         }
-        listOf("المسافة", "المساحة", "المناسيب", "GPS").forEachIndexed { i, title ->
+        listOf("المشاريع", "دفتر الحقل", "المسافة", "المساحة", "المناسيب", "GPS").forEachIndexed { i, title ->
             nav.addView(Button(this).apply {
                 text = title; textSize = 12f; isAllCaps = false; setTextColor(green)
-                setOnClickListener { showTool(i) }
-            }, LinearLayout.LayoutParams(0, dp(48), 1f))
+                setOnClickListener {
+                    when (i) {
+                        0 -> startActivity(android.content.Intent(this@MainActivity, ProjectsActivity::class.java))
+                        1 -> startActivity(android.content.Intent(this@MainActivity, FieldBookActivity::class.java))
+                        else -> showTool(i - 2)
+                    }
+                }
+            }, LinearLayout.LayoutParams(dp(104), dp(48)))
         }
-        root.addView(nav)
+        val navScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        navScroll.addView(nav)
+        root.addView(navScroll)
         val scroll = ScrollView(this)
         content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
