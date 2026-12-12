@@ -185,7 +185,7 @@ class MainActivity : Activity() {
                     override fun onProviderDisabled(provider: String) { toast("خدمة GPS غير مفعّلة") }
                 }, mainLooper)
             }
-        } catch (e: Exception) { toast("تعذر قراءة GPS: \${e.message}") }
+        } catch (e: Exception) { toast("تعذر قراءة GPS: ${e.message}") }
     }
     private fun showLocation(l: Location) {
         content.addView(label("خط العرض: %.7f".format(l.latitude), 18, ink, true))
