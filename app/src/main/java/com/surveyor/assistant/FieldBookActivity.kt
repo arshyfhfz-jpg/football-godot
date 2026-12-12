@@ -29,7 +29,7 @@ class FieldBookActivity : Activity() {
         root.addView(TextView(this).apply { text = "المشروع: " + project.name + " • " + project.coordinateSystem; textSize = 13f; setTextColor(green) })
         val number = EditText(this).apply { hint = "رقم النقطة (إلزامي)" }
         val code = EditText(this).apply { hint = "كود النقطة" }
-        val east = EditText(this).apply { hint = "Easting"; inputType = 8194 }
+        val east = EditText(this).apply { hint = "Easting"; inputType = 12290 }
         val north = EditText(this).apply { hint = "Northing"; inputType = 8194 }
         val rl = EditText(this).apply { hint = "RL / المنسوب (اختياري)"; inputType = 8194 }
         val desc = EditText(this).apply { hint = "الوصف والملاحظات" }
