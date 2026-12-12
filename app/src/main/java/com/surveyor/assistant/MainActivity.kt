@@ -107,7 +107,7 @@ class MainActivity : Activity() {
                             perimeter += hypot(b.first - a.first, b.second - a.second)
                         }
                         result("المساحة الأفقية", "%.3f م²".format(abs(twice) / 2.0), "المحيط", "%.3f م".format(perimeter), "طريقة الإحداثيات (Shoelace)")
-                    } catch (e: Exception) { toast("تحقق من الإحداثيات: \${e.message}") }
+                    } catch (e: Exception) { toast("تحقق من الإحداثيات: ${e.message}") }
                 }
             }
             2 -> {
@@ -134,7 +134,7 @@ class MainActivity : Activity() {
     }
     private fun field(hintText: String): EditText {
         val e = EditText(this).apply {
-            hint = hintText; textSize = 15f; singleLine = true
+            hint = hintText; textSize = 15f; isSingleLine = true
             inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL or android.text.InputType.TYPE_NUMBER_FLAG_SIGNED
             setPadding(dp(14), dp(10), dp(14), dp(10))
             background = rounded(Color.WHITE, Color.rgb(218, 228, 224))
@@ -192,7 +192,7 @@ class MainActivity : Activity() {
         content.addView(label("خط الطول: %.7f".format(l.longitude), 18, ink, true))
         content.addView(label("الدقة الأفقية: %.1f م".format(l.accuracy), 16, green, true))
         if (l.hasAltitude()) content.addView(label("الارتفاع المقدر: %.2f م".format(l.altitude), 16, ink, false))
-        status.text = "آخر قراءة GPS: \${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(l.time))}"
+        status.text = "آخر قراءة GPS: ${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(l.time))}"
     }
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
